@@ -189,6 +189,27 @@ details.adv .form-grid{margin-top:14px}
 .alloc{border:1.5px solid var(--line);border-radius:12px;padding:13px 15px;margin-bottom:10px;cursor:pointer;transition:.2s;display:flex;gap:12px;align-items:center}
 .alloc:hover{border-color:var(--blue2)}.alloc.sel{border-color:var(--blue);background:#eef5ff;box-shadow:0 0 0 3px rgba(47,123,246,.15)}
 .alloc input{width:19px;height:19px;accent-color:var(--blue)}
+/* Searchable asset dropdown (Distribution) */
+.asset-combo{position:relative;min-width:0}
+.asset-combo>input{padding-right:78px!important}
+.asset-combo .ac-btn{position:absolute;top:50%;transform:translateY(-50%);border:0;background:#e8eef8;color:var(--navy);width:32px;height:32px;border-radius:9px;font-weight:800;font-size:15px;display:flex;align-items:center;justify-content:center;z-index:2}
+.asset-combo .ac-clear{right:40px;background:transparent;color:var(--mut);font-size:17px}
+.asset-combo .ac-chev{right:6px}
+.asset-combo.open .ac-chev{transform:translateY(-50%) rotate(180deg)}
+.asset-panel{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:40;background:#fff;border:1.5px solid var(--line);border-radius:13px;box-shadow:0 18px 44px rgba(13,38,84,.22);max-height:min(330px,52dvh);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;display:none}
+.asset-combo.open .asset-panel{display:block}
+.asset-panel-head{position:sticky;top:0;background:#f2f6fc;color:var(--mut);font-size:12px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;padding:9px 12px;border-bottom:1px solid var(--line);z-index:1}
+.asset-opt{display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;border:0;border-bottom:1px solid #edf1f8;background:#fff;padding:11px 12px;min-height:56px;font:inherit;color:inherit;cursor:pointer}
+.asset-opt:last-child{border-bottom:0}
+.asset-opt:hover,.asset-opt.active{background:#eef5ff}
+.asset-opt.sel{background:#e5f7ec}
+.asset-opt .ao-main{flex:1;min-width:0}
+.asset-opt .ao-reg{display:block;font-weight:800;font-size:15px;overflow-wrap:anywhere}
+.asset-opt .ao-meta{display:block;color:var(--mut);font-size:12.5px;line-height:1.45;margin-top:2px;overflow-wrap:anywhere}
+.asset-opt .pill{flex:none;margin-top:2px}
+.asset-empty{padding:18px 14px;color:var(--mut);text-align:center;line-height:1.55}
+.asset-empty b{color:var(--ink);display:block;margin-bottom:3px}
+
 .asset-choice{width:100%;text-align:left;background:#fff;font:inherit;color:inherit}
 .asset-choice .ac-ic{font-size:30px;line-height:1}
 .asset-choice b{font-size:17px}.asset-choice small{display:block;color:var(--mut);margin-top:2px}
@@ -1067,13 +1088,98 @@ function pickImportDist(){var mode=document.getElementById("impMode").value;
    audit("Import","Distribution",added+" added, "+updated+" updated, "+skipped+" skipped","Mode: "+mode);
    save();closeModal();toast("Import done: "+added+" added, "+updated+" updated, "+skipped+" skipped");refreshDist()};
   rd.readAsText(file)};inp.click()}
+
+/* Searchable asset dropdown: replaces datalist (unreliable in Android WebView) */
+function assetStatusLabel(a){if(assetIssued(a.regNo)||a.status==="Issued")return "Issued";
+ if(a.status&&a.status!=="Active"&&a.status!=="Available")return a.status;return "Available"}
+function assetSerial(a){return a.serialNo||a.hddSerialNo||""}
+function assetAvailableForDistribution(a){if(!a||!a.regNo)return false;
+ if(assetIssued(a.regNo))return false;
+ return ["Issued","Maintenance","Retired","Disposed","Lost"].indexOf(a.status||"")<0}
+function sortedAssets(coll){return L(coll).filter(assetAvailableForDistribution).sort(function(x,y){
+ var gx=assetStatusLabel(x)==="Available"?0:1,gy=assetStatusLabel(y)==="Available"?0:1;
+ if(gx!==gy)return gx-gy;
+ return String(x.regNo||"").localeCompare(String(y.regNo||""),undefined,{numeric:true,sensitivity:"base"})})}
+function assetComboHTML(id,coll,value,placeholder,extraOnInput){
+ return '<div class="asset-combo" data-coll="'+coll+'">'+
+ '<input id="'+id+'" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="'+id+'Panel" placeholder="'+esc(placeholder)+'" value="'+esc(value||"")+'"'+
+ ' onfocus="assetComboOpen(this)" onclick="assetComboClick(this)" onkeydown="assetComboKey(event,this)"'+
+ ' oninput="assetComboInput(this)'+(extraOnInput?";"+extraOnInput:"")+'">'+
+ '<button type="button" class="ac-btn ac-clear" aria-label="Clear selection" title="Clear" onclick="assetComboClear(this)">×</button>'+
+ '<button type="button" class="ac-btn ac-chev" aria-label="Show asset list" title="Show list" onclick="assetComboToggle(this)">▾</button>'+
+ '<div class="asset-panel" id="'+id+'Panel" role="listbox"></div></div>'}
+function assetComboOf(el){while(el&&!(el.classList&&el.classList.contains("asset-combo")))el=el.parentNode;return el}
+function closeAssetCombos(except){document.querySelectorAll(".asset-combo.open").forEach(function(c){
+ if(c!==except){c.classList.remove("open");var i=c.querySelector("input");if(i)i.setAttribute("aria-expanded","false")}})}
+document.addEventListener("click",function(e){var c=assetComboOf(e.target);closeAssetCombos(c||null)});
+function assetComboOpen(input){var c=assetComboOf(input);if(!c)return;
+ if(c.dataset.suppressOpen){delete c.dataset.suppressOpen;return}
+ if(!c.classList.contains("open")){c.dataset.filter="";c.dataset.active="0"}
+ closeAssetCombos(c);c.classList.add("open");input.setAttribute("aria-expanded","true");renderAssetCombo(input)}
+function assetComboClick(input){var c=assetComboOf(input);if(!c)return;
+ c.dataset.filter="";c.dataset.active="0";closeAssetCombos(c);
+ c.classList.add("open");input.setAttribute("aria-expanded","true");renderAssetCombo(input)}
+function assetComboToggle(btn){var c=assetComboOf(btn),input=c.querySelector("input");
+ if(c.classList.contains("open")){closeAssetCombos(null)}else{assetComboOpen(input);input.focus()}}
+function assetComboClear(btn){var c=assetComboOf(btn),input=c.querySelector("input");
+ input.value="";c.dataset.filter="";c.dataset.active="0";
+ input.dispatchEvent(new Event("input",{bubbles:true}));
+ c.dataset.suppressOpen="1";input.focus();delete c.dataset.suppressOpen;
+ closeAssetCombos(c);c.classList.add("open");input.setAttribute("aria-expanded","true");renderAssetCombo(input)}
+function assetComboInput(input){var c=assetComboOf(input);if(!c)return;
+ c.dataset.filter=input.value;c.dataset.active="0";
+ closeAssetCombos(c);c.classList.add("open");input.setAttribute("aria-expanded","true");renderAssetCombo(input)}
+function renderAssetCombo(input){var c=assetComboOf(input),coll=c.dataset.coll,panel=c.querySelector(".asset-panel");
+ var all=sortedAssets(coll),q=String(c.dataset.filter||"").trim().toLowerCase(),terms=q?q.split(/\s+/):[];
+ var rows=all.filter(function(a){if(!terms.length)return true;
+  var hay=[a.regNo,a.brand,a.model,assetSerial(a),a.hddSerialNo,a.hdd2SerialNo,assetStatusLabel(a),availability(a),a.status,a.location,a.assignedTo,a.deskNo,a.className].join(" ").toLowerCase();
+  return terms.every(function(t){return hay.indexOf(t)>=0})});
+ var label=coll==="pcs"?"PCs":"LCDs";
+ var html='<div class="asset-panel-head">'+rows.length+" of "+all.length+" available "+label+(rows.length?" — tap to select":"")+"</div>";
+ if(!all.length)html+='<div class="asset-empty"><b>No available '+label+'</b>'+(L(coll).length?"All "+label+" are issued or unavailable.":"Type the registration number manually.")+"</div>";
+ else if(!rows.length)html+='<div class="asset-empty"><b>No available '+label+' match</b>Try another Reg No, make, model or serial.</div>';
+ else html+=rows.map(function(a,i){var st=assetStatusLabel(a),serial=assetSerial(a);
+  var meta=[(a.brand||"")+" "+(a.model||"")].join("").trim();
+  var bits=[];if(meta)bits.push(meta);if(serial)bits.push("Serial: "+serial);
+  if(a.location)bits.push(a.location);if(a.assignedTo)bits.push("Assigned: "+a.assignedTo);
+  var sel=String(input.value||"").trim().toLowerCase()===String(a.regNo||"").toLowerCase();
+  return '<button type="button" role="option" aria-selected="'+(sel?"true":"false")+'" class="asset-opt'+(sel?" sel":"")+(String(c.dataset.active||"0")===String(i)?" active":"")+'" data-reg="'+esc(a.regNo)+'" onclick="assetComboSelect(this)">'+
+   '<span class="ao-main"><span class="ao-reg">'+esc(a.regNo)+'</span>'+
+   (bits.length?'<span class="ao-meta">'+esc(bits.join(" · "))+"</span>":"")+"</span>"+pill(st)+"</button>"}).join("");
+ panel.innerHTML=html}
+function assetComboSelect(row){var c=assetComboOf(row),input=c.querySelector("input");
+ input.value=row.dataset.reg;c.dataset.filter="";
+ input.dispatchEvent(new Event("input",{bubbles:true}));
+ input.dispatchEvent(new Event("change",{bubbles:true}));
+ closeAssetCombos(null)}
+function assetComboKey(ev,input){var c=assetComboOf(input),panel=c.querySelector(".asset-panel");
+ if(ev.key==="Escape"){if(c.classList.contains("open")){ev.preventDefault();ev.stopPropagation();closeAssetCombos(null)}return}
+ if(ev.key!=="ArrowDown"&&ev.key!=="ArrowUp"&&ev.key!=="Enter")return;
+ var rows=panel.querySelectorAll(".asset-opt");
+ if(ev.key==="Enter"){if(c.classList.contains("open")&&rows.length){ev.preventDefault();
+   var idx=Math.min(Math.max(parseInt(c.dataset.active||"0",10)||0,0),rows.length-1);assetComboSelect(rows[idx])}return}
+ ev.preventDefault();
+ if(!c.classList.contains("open")){assetComboOpen(input);rows=panel.querySelectorAll(".asset-opt");if(!rows.length)return}
+ var cur=parseInt(c.dataset.active||"0",10)||0;
+ cur=ev.key==="ArrowDown"?Math.min(cur+1,rows.length-1):Math.max(cur-1,0);
+ c.dataset.active=String(cur);renderAssetCombo(input);
+ var act=panel.querySelector(".asset-opt.active");
+ if(act&&act.scrollIntoView)act.scrollIntoView({block:"nearest"})}
+function validateAssetChoice(coll,value,allowValue){var v=String(value||"").trim(),all=L(coll);
+ if(!v)return{ok:false,reg:""};
+ if(!all.length)return{ok:true,reg:v};
+ if(allowValue&&String(allowValue).trim().toLowerCase()===v.toLowerCase())return{ok:true,reg:String(allowValue).trim()};
+ var hit=all.filter(function(a){return String(a.regNo||"").toLowerCase()===v.toLowerCase()})[0];
+ if(hit&&assetAvailableForDistribution(hit))return{ok:true,reg:hit.regNo};
+ if(hit)return{ok:false,reg:hit.regNo,unavailable:true};
+ return{ok:false,reg:v}}
+
 function openDistEdit(id){var d=DB.distribution.filter(function(x){return x.id===id})[0];if(!d)return;
- var pcOpts=L("pcs").map(function(a){return a.regNo}),ledOpts=L("leds").map(function(a){return a.regNo});
  openModal("Edit Distribution","",
  '<form onsubmit="return saveDistEdit(event,\''+id+'\')">'+
  '<h4 style="margin-bottom:12px">Asset pair</h4><div class="form-grid">'+
- '<div class="fld"><label>PC Reg No</label><input id="de_pc" list="de_pcs" value="'+esc(d.pcReg)+'"><datalist id="de_pcs">'+pcOpts.map(function(o){return '<option value="'+esc(o)+'">'}).join("")+"</datalist></div>"+
- '<div class="fld"><label>LCD Reg No</label><input id="de_lcd" list="de_leds" value="'+esc(d.lcdReg)+'"><datalist id="de_leds">'+ledOpts.map(function(o){return '<option value="'+esc(o)+'">'}).join("")+"</datalist></div></div>"+
+ '<div class="fld"><label>PC Reg No</label>'+assetComboHTML("de_pc","pcs",d.pcReg,"Search and select PC…")+"</div>"+
+ '<div class="fld"><label>LCD Reg No</label>'+assetComboHTML("de_lcd","leds",d.lcdReg,"Search and select LCD…")+"</div></div>"+
  '<h4 style="margin:8px 0 12px">Recipient</h4><div class="form-grid">'+
  '<div class="fld"><label>Issued To</label><input id="de_to" value="'+esc(d.issuedTo)+'"></div>'+
  '<div class="fld"><label>Recipient Type</label><select id="de_type">'+RECIP_TYPES.map(function(t){return '<option'+(t===d.type?" selected":"")+">"+t+"</option>"}).join("")+"</select></div>"+
@@ -1086,8 +1192,12 @@ function openDistEdit(id){var d=DB.distribution.filter(function(x){return x.id==
  '<div class="fld"><label>Condition on Return</label><input id="de_cond" value="'+esc(d.condition||"")+'"></div>'+
  '<div class="fld full"><label>Remarks</label><textarea id="de_remarks" rows="2">'+esc(d.remarks||"")+"</textarea></div></div>"+
  '<div class="modal-foot"><button type="button" class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn primary">Save changes</button></div></form>',true)}
-function saveDistEdit(ev,id){ev.preventDefault();var d=DB.distribution.filter(function(x){return x.id===id})[0];
- d.pcReg=document.getElementById("de_pc").value.trim();d.lcdReg=document.getElementById("de_lcd").value.trim();
+function saveDistEdit(ev,id){ev.preventDefault();var d=DB.distribution.filter(function(x){return x.id===id})[0];if(!d)return false;
+ var pcV=validateAssetChoice("pcs",document.getElementById("de_pc").value,d.pcReg);
+ var lcdV=validateAssetChoice("leds",document.getElementById("de_lcd").value,d.lcdReg);
+ if(!pcV.ok){toast(pcV.unavailable?"That PC is already issued or not available — select an available PC":"Select a PC from the dropdown list");return false}
+ if(!lcdV.ok){toast(lcdV.unavailable?"That LCD is already issued or not available — select an available LCD":"Select an LCD from the dropdown list");return false}
+ d.pcReg=pcV.reg;d.lcdReg=lcdV.reg;
  d.issuedTo=document.getElementById("de_to").value.trim();d.type=document.getElementById("de_type").value;
  d.location=document.getElementById("de_loc").value.trim();d.deskNo=document.getElementById("de_desk").value.trim();
  d.issueDate=document.getElementById("de_issue").value;d.returnDate=document.getElementById("de_return").value;
@@ -1099,21 +1209,17 @@ var wiz=null;
 function stepsHTML(step,labels){return '<div class="steps">'+labels.map(function(l,i){
  return '<div class="step '+(i+1===step?"on":i+1<step?"done":"")+'"><i>'+(i+1<step?"✓":i+1)+"</i>"+l+"</div>"+
  (i<labels.length-1?'<div class="step-line"></div>':"")}).join("")+"</div>"}
-function openIssueWizard(){wiz={step:1,pcReg:"",lcdReg:"",release:false,issuedTo:"",type:"User",location:"",deskNo:"",issueDate:today(),returnDate:"",condition:"",remarks:"",transferRemarks:""};
+function openIssueWizard(){wiz={step:1,pcReg:"",lcdReg:"",issuedTo:"",type:"User",location:"",deskNo:"",issueDate:today(),returnDate:"",condition:"",remarks:"",transferRemarks:""};
  renderIssueWizard()}
-function issueWarnings(){var w=[];
- [["PC",wiz.pcReg],["LED",wiz.lcdReg]].forEach(function(p){if(p[1]&&assetIssued(p[1]))w.push(p[0]+" "+p[1]+" is currently issued.")});
- var html="";
- if(w.length)html+='<div class="warn">⚠️ '+w.join(" ")+'<label><input type="checkbox" id="wizRelease" '+(wiz.release?"checked":"")+
-  ' onchange="wiz.release=this.checked"> Release the current allocation and re-issue this equipment.</label></div>';
+function issueWarnings(){var html="";
  if(wiz.pcReg&&wiz.lcdReg&&isMismatch(wiz))html+='<div class="warn">⚠️ Mismatch: PC and LCD registration suffixes differ ('+esc(wiz.pcReg)+" + "+esc(wiz.lcdReg)+"). You can still continue.</div>";
  return html}
 function renderIssueWizard(){var body="";
  if(wiz.step===1){
-  body='<div class="form-grid"><div class="fld"><label>PC Reg No *</label><input id="wizPc" list="wizPcs" placeholder="Search available PCs…" value="'+esc(wiz.pcReg)+'" oninput="wiz.pcReg=this.value.trim();document.getElementById(\'wizWarn\').innerHTML=issueWarnings()">'+
-   '<datalist id="wizPcs">'+L("pcs").map(function(a){return '<option value="'+esc(a.regNo)+'">'+esc(a.brand+" "+a.model+" · "+availability(a))+"</option>"}).join("")+"</datalist></div>"+
-   '<div class="fld"><label>LCD / LED Reg No *</label><input id="wizLcd" list="wizLeds" placeholder="Search available LEDs…" value="'+esc(wiz.lcdReg)+'" oninput="wiz.lcdReg=this.value.trim();document.getElementById(\'wizWarn\').innerHTML=issueWarnings()">'+
-   '<datalist id="wizLeds">'+L("leds").map(function(a){return '<option value="'+esc(a.regNo)+'">'+esc(a.brand+" "+a.model+" · "+availability(a))+"</option>"}).join("")+"</datalist></div></div>"+
+  body='<div class="form-grid"><div class="fld"><label>PC Reg No *</label>'+
+   assetComboHTML("wizPc","pcs",wiz.pcReg,"Search and select PC…","wiz.pcReg=this.value.trim();document.getElementById('wizWarn').innerHTML=issueWarnings()")+"</div>"+
+   '<div class="fld"><label>LCD / LED Reg No *</label>'+
+   assetComboHTML("wizLcd","leds",wiz.lcdReg,"Search and select LCD…","wiz.lcdReg=this.value.trim();document.getElementById('wizWarn').innerHTML=issueWarnings()")+"</div></div>"+
    '<div id="wizWarn">'+issueWarnings()+"</div>"+
    (L("pcs").length||L("leds").length?"":'<p style="color:var(--mut)">No assets yet — add PCs and LEDs in Assets first, or type registration numbers manually.</p>');
  }else if(wiz.step===2){
@@ -1140,9 +1246,14 @@ function renderIssueWizard(){var body="";
   (wiz.step<3?'<button class="btn primary" onclick="issueNext()">Continue ›</button>'
             :'<button class="btn primary" onclick="confirmIssue()">✓ Issue equipment</button>')+"</div>",true)}
 function issueNext(){
- if(wiz.step===1){wiz.pcReg=document.getElementById("wizPc").value.trim();wiz.lcdReg=document.getElementById("wizLcd").value.trim();
-  if(!wiz.pcReg||!wiz.lcdReg){toast("Select both PC and LCD registration numbers");return}
-  if((assetIssued(wiz.pcReg)||assetIssued(wiz.lcdReg))&&!wiz.release){toast("Tick the release-and-reissue confirmation to continue");return}}
+ if(wiz.step===1){var pcV=validateAssetChoice("pcs",document.getElementById("wizPc").value);
+  var lcdV=validateAssetChoice("leds",document.getElementById("wizLcd").value);
+  if(!pcV.reg||!lcdV.reg){toast("Select both PC and LCD registration numbers");return}
+  if(!pcV.ok){toast(pcV.unavailable?"That PC is already issued or not available — select an available PC":"Select a PC from the dropdown list");return}
+  if(!lcdV.ok){toast(lcdV.unavailable?"That LCD is already issued or not available — select an available LCD":"Select an LCD from the dropdown list");return}
+  wiz.pcReg=pcV.reg;wiz.lcdReg=lcdV.reg;
+  document.getElementById("wizPc").value=wiz.pcReg;document.getElementById("wizLcd").value=wiz.lcdReg;
+  document.getElementById("wizWarn").innerHTML=issueWarnings()}
  if(wiz.step===2){wiz.issuedTo=document.getElementById("wizTo").value.trim();wiz.type=document.getElementById("wizType").value;
   wiz.location=document.getElementById("wizLoc").value.trim();wiz.transferRemarks=document.getElementById("wizTransfer").value.trim();
   wiz.deskNo=document.getElementById("wizDesk").value.trim();wiz.issueDate=document.getElementById("wizIssueDate").value||today();
@@ -1151,8 +1262,6 @@ function issueNext(){
   if(!wiz.issuedTo||!wiz.location){toast("Issued To and Location are required");return}}
  wiz.step++;renderIssueWizard()}
 function confirmIssue(){
- if(wiz.release){DB.distribution.forEach(function(d){if((d.status==="Issued"||d.status==="Overdue")&&(d.pcReg===wiz.pcReg||d.lcdReg===wiz.lcdReg)){
-  d.status="Returned";d.returnDate=today();d.condition=d.condition||"Released for reissue";touchRecord(d)}})}
  var d={id:uid(),pcReg:wiz.pcReg,lcdReg:wiz.lcdReg,issuedTo:wiz.issuedTo,type:wiz.type,location:wiz.location,
   deskNo:wiz.deskNo,issueDate:wiz.issueDate,returnDate:wiz.returnDate,status:"Issued",condition:wiz.condition,
   receivedBy:"",remarks:[wiz.transferRemarks,wiz.remarks].filter(Boolean).join(" · ")};
