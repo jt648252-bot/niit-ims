@@ -147,6 +147,14 @@ td a{color:var(--blue);font-weight:700;text-decoration:none}
 details.adv{border:1.5px dashed var(--line);border-radius:12px;padding:13px 16px;margin:6px 0 16px}
 details.adv summary{font-weight:700;cursor:pointer;color:var(--navy)}
 details.adv .form-grid{margin-top:14px}
+.hdd2-wrap{grid-column:1/-1;border:1.5px dashed var(--line);border-radius:12px;padding:4px 16px;margin:6px 0 16px;background:#fbfdff}
+.hdd2-toggle{width:100%;border:0;background:transparent;text-align:left;padding:11px 2px;font-weight:700;color:var(--navy);cursor:pointer;display:flex;align-items:center;gap:8px;font-size:15px}
+.hdd2-toggle .chev{margin-left:auto;transition:transform .35s ease;font-weight:700}
+.hdd2-wrap.open .hdd2-toggle .chev{transform:rotate(180deg)}
+.hdd2-body{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .35s ease,opacity .3s ease}
+.hdd2-wrap.open .hdd2-body{grid-template-rows:1fr;opacity:1}
+.hdd2-inner{overflow:hidden;min-height:0}
+.hdd2-inner .form-grid{margin-top:6px}
 .switch-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 0;border-bottom:1px solid var(--line)}
 .switch-row:last-child{border:0}.switch-row small{color:var(--mut);display:block;margin-top:2px;line-height:1.45}
 .sw{position:relative;width:50px;height:28px;flex:none}
@@ -226,25 +234,13 @@ img,svg,video,canvas,textarea{max-width:100%}
 .tbl-wrap .col-reg{width:132px;min-width:132px;max-width:132px}
 .tbl-wrap .col-first{width:160px;min-width:160px;max-width:160px}
 .tbl-wrap .col-actions{width:132px;min-width:132px;max-width:132px}
-.tbl-wrap td.sticky-l1,.tbl-wrap td.sticky-l2,.tbl-wrap td.sticky-l3,.tbl-wrap td.sticky-r,
-.tbl-wrap td.sticky-rp1,.tbl-wrap td.sticky-rp2,.tbl-wrap td.sticky-a1,.tbl-wrap td.sticky-a2,.tbl-wrap td.sticky-p1{position:sticky;z-index:4;background:#fff}
-.tbl-wrap tbody tr:hover td.sticky-l1,.tbl-wrap tbody tr:hover td.sticky-l2,.tbl-wrap tbody tr:hover td.sticky-l3,
-.tbl-wrap tbody tr:hover td.sticky-r,.tbl-wrap tbody tr:hover td.sticky-rp1,.tbl-wrap tbody tr:hover td.sticky-rp2,
-.tbl-wrap tbody tr:hover td.sticky-a1,.tbl-wrap tbody tr:hover td.sticky-a2,.tbl-wrap tbody tr:hover td.sticky-p1{background:#f6faff}
-.tbl-wrap th.sticky-l1,.tbl-wrap th.sticky-l2,.tbl-wrap th.sticky-l3,.tbl-wrap th.sticky-r,
-.tbl-wrap th.sticky-rp1,.tbl-wrap th.sticky-rp2,.tbl-wrap th.sticky-a1,.tbl-wrap th.sticky-a2,.tbl-wrap th.sticky-p1{position:sticky;z-index:8;background:#f2f6fc}
-.tbl-wrap .sticky-l1{left:0}
-.tbl-wrap .sticky-l2{left:42px}
-.tbl-wrap .sticky-l3{left:160px;box-shadow:10px 0 14px -10px rgba(13,38,84,.35)}
-.tbl-wrap table.tbl-dist .sticky-l3{left:174px}
-.tbl-wrap table.tbl-reg-other .sticky-l2{box-shadow:10px 0 14px -10px rgba(13,38,84,.35)}
-.tbl-wrap .sticky-r{right:0;box-shadow:-10px 0 14px -10px rgba(13,38,84,.35)}
-.tbl-wrap .sticky-rp1{left:0;width:118px;min-width:118px;max-width:118px}
-.tbl-wrap table.tbl-report-other .sticky-rp1{width:160px;min-width:160px;max-width:160px;box-shadow:10px 0 14px -10px rgba(13,38,84,.35)}
-.tbl-wrap .sticky-rp2{left:118px;width:132px;min-width:132px;max-width:132px;box-shadow:10px 0 14px -10px rgba(13,38,84,.35)}
-.tbl-wrap .sticky-a1{left:0;width:152px;min-width:152px;max-width:152px}
-.tbl-wrap .sticky-a2{left:152px;width:142px;min-width:142px;max-width:142px;box-shadow:10px 0 14px -10px rgba(13,38,84,.35)}
-.tbl-wrap .sticky-p1{left:0;width:150px;min-width:150px;max-width:150px;box-shadow:10px 0 14px -10px rgba(13,38,84,.35)}
+/* No pinned columns: every column scrolls horizontally together inside the card */
+.tbl-wrap .sticky-rp1{width:118px;min-width:118px;max-width:118px}
+.tbl-wrap table.tbl-report-other .sticky-rp1{width:160px;min-width:160px;max-width:160px}
+.tbl-wrap .sticky-rp2{width:132px;min-width:132px;max-width:132px}
+.tbl-wrap .sticky-a1{width:152px;min-width:152px;max-width:152px}
+.tbl-wrap .sticky-a2{width:142px;min-width:142px;max-width:142px}
+.tbl-wrap .sticky-p1{width:150px;min-width:150px;max-width:150px}
 /* Toolbar / pager / modal / forms wrap, never overflow */
 .toolbar>*{min-width:0}
 .search{flex:1 1 180px;min-width:min(210px,100%);max-width:420px}
@@ -305,23 +301,12 @@ img,svg,video,canvas,textarea{max-width:100%}
  .tbl-wrap .col-actions{width:122px;min-width:122px;max-width:122px;padding:8px 6px}
  .tbl-wrap .row-actions{gap:4px;flex-wrap:nowrap}
  .tbl-wrap .icon-btn{width:34px;height:34px;flex:none}
- .tbl-wrap td.sticky-l1,.tbl-wrap td.sticky-l2,.tbl-wrap td.sticky-l3,
- .tbl-wrap td.sticky-rp1,.tbl-wrap td.sticky-rp2,.tbl-wrap td.sticky-a1,.tbl-wrap td.sticky-a2,.tbl-wrap td.sticky-p1{z-index:5;background:#fff;background-clip:padding-box}
- .tbl-wrap td.sticky-r{z-index:7;background:#fff;background-clip:padding-box}
- .tbl-wrap th.sticky-l1,.tbl-wrap th.sticky-l2,.tbl-wrap th.sticky-l3,
- .tbl-wrap th.sticky-rp1,.tbl-wrap th.sticky-rp2,.tbl-wrap th.sticky-a1,.tbl-wrap th.sticky-a2,.tbl-wrap th.sticky-p1{z-index:9;background:#f2f6fc;background-clip:padding-box}
- .tbl-wrap th.sticky-r{z-index:10;background:#f2f6fc;background-clip:padding-box}
- .tbl-wrap .sticky-l1{left:0}
- .tbl-wrap .sticky-l2{left:38px}
- .tbl-wrap .sticky-l3{left:134px}
- .tbl-wrap table.tbl-dist .sticky-l3{left:134px}
- .tbl-wrap .sticky-r{right:0}
- .tbl-wrap .sticky-rp1{left:0;width:96px;min-width:96px;max-width:96px}
+ .tbl-wrap .sticky-rp1{width:96px;min-width:96px;max-width:96px}
  .tbl-wrap table.tbl-report-other .sticky-rp1{width:132px;min-width:132px;max-width:132px}
- .tbl-wrap .sticky-rp2{left:96px;width:96px;min-width:96px;max-width:96px}
- .tbl-wrap .sticky-a1{left:0;width:120px;min-width:120px;max-width:120px}
- .tbl-wrap .sticky-a2{left:120px;width:110px;min-width:110px;max-width:110px}
- .tbl-wrap .sticky-p1{left:0;width:120px;min-width:120px;max-width:120px}
+ .tbl-wrap .sticky-rp2{width:96px;min-width:96px;max-width:96px}
+ .tbl-wrap .sticky-a1{width:120px;min-width:120px;max-width:120px}
+ .tbl-wrap .sticky-a2{width:110px;min-width:110px;max-width:110px}
+ .tbl-wrap .sticky-p1{width:120px;min-width:120px;max-width:120px}
 }
 @media print{
  .tbl-wrap{overflow:visible;max-height:none;border:0}
@@ -787,11 +772,27 @@ function fieldInput(f,val){var v=esc(val||""),id="ff_"+f.k;
  if(f.type==="list"){var lo=f.opts();
   return '<input id="'+id+'" list="dl_'+f.k+'" value="'+v+'" '+(f.req?"required":"")+'><datalist id="dl_'+f.k+'">'+lo.map(function(o){return '<option value="'+esc(o)+'">'}).join("")+"</datalist>"}
  return '<input id="'+id+'" type="'+f.type+'" value="'+v+'" '+(f.req?"required":"")+">"}
+function toggleHdd2(btn){var wrap=btn.closest(".hdd2-wrap");if(!wrap)return;
+ var open=wrap.classList.toggle("open");btn.setAttribute("aria-expanded",open?"true":"false");
+ btn.querySelector(".hdd2-label").textContent=open?"－ HDD 2 (optional)":"＋ Add HDD 2 (optional)"}
 function openRegForm(key,id){if(key==="users")return openUserForm(id);
  var cfg=REG[key],r=id?DB[cfg.coll].filter(function(x){return x.id===id})[0]:{};
+ var hasHdd2=["hdd2Make","hdd2Model","hdd2Type","hdd2SerialNo","hdd2Capacity"].some(function(k){return String(r[k]||"").trim()!==""});
+ var inHdd2=false,fieldsHtml="";
+ cfg.fields.forEach(function(f,i){
+  var newSection=f.section&&(i===0||cfg.fields[i-1].section!==f.section);
+  if(inHdd2&&f.section!=="HDD 2 (optional)"){fieldsHtml+="</div></div></div></div>";inHdd2=false}
+  if(newSection&&f.section==="HDD 2 (optional)"){
+   inHdd2=true;
+   fieldsHtml+='<div class="hdd2-wrap'+(hasHdd2?" open":"")+'"><button type="button" class="hdd2-toggle" aria-expanded="'+(hasHdd2?"true":"false")+'" onclick="toggleHdd2(this)"><span class="hdd2-label">'+(hasHdd2?"－ HDD 2 (optional)":"＋ Add HDD 2 (optional)")+'</span><span class="chev">▾</span></button><div class="hdd2-body"><div class="hdd2-inner"><div class="form-grid">';
+  }else if(newSection){
+   fieldsHtml+='<h4 style="grid-column:1/-1;margin:6px 0 2px">'+esc(f.section)+"</h4>";
+  }
+  fieldsHtml+='<div class="fld'+(f.type==="textarea"?" full":"")+'"><label>'+f.label+(f.req?" *":"")+"</label>"+fieldInput(f,r[f.k])+"</div>";
+ });
+ if(inHdd2)fieldsHtml+="</div></div></div></div>";
  openModal((id?"Edit ":"Add ")+cfg.singular,"",
-  '<form onsubmit="return saveRecord(event,\''+key+"','"+(id||"")+'\')"><div class="form-grid">'+
-  cfg.fields.map(function(f,i){var head=(f.section&&(i===0||cfg.fields[i-1].section!==f.section))?'<h4 style="grid-column:1/-1;margin:6px 0 2px">'+esc(f.section)+"</h4>":"";return head+'<div class="fld'+(f.type==="textarea"?" full":"")+'"><label>'+f.label+(f.req?" *":"")+"</label>"+fieldInput(f,r[f.k])+"</div>"}).join("")+
+  '<form onsubmit="return saveRecord(event,\''+key+"','"+(id||"")+'\')"><div class="form-grid">'+fieldsHtml+
   '</div><div class="modal-foot"><button type="button" class="btn ghost" onclick="closeModal()">Cancel</button>'+
   '<button class="btn primary">'+(id?"Save changes":"Save record")+"</button></div></form>",true)}
 function saveRecord(ev,key,id){ev.preventDefault();var cfg=REG[key],data={};
