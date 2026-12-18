@@ -7,8 +7,14 @@
  * SETUP: change SYNC_KEY below to your own secret, deploy as Web App
  * (Execute as: Me, Who has access: Anyone), paste the Web App URL + key
  * into NIIT IMS Settings > Google Drive Sync on each device.
+ * REQUEST_KEY: limited key built into the app so a newly installed phone
+ * can send an account request / check approval before sync is set up.
+ * In the DEPLOYED script only, replace PASTE_REQUEST_KEY with the value
+ * matching the app build. Never commit the real value to a public repo.
+ * The request key cannot pull/push/snapshot data.
  */
 var SYNC_KEY = 'CHANGE-THIS-KEY';
+var REQUEST_KEY = 'PASTE_REQUEST_KEY';
 var FOLDER_NAME = 'NIIT IMS Data';
 var FOLDER_ID = ''; // Optional: paste your existing Drive folder ID (from its link .../folders/THIS_ID) to use that exact folder as master. Leave '' to auto-create/find by name.
 var MODULES = ['pcs','leds','stock','procurement','distribution','maintenance',
@@ -49,6 +55,15 @@ function doPost(e) {
   lock.waitLock(30000);
   try {
     var req = JSON.parse(e.postData.contents || '{}');
+    if (req.action === 'requestAccount' || req.action === 'verifyLogin') {
+      if (!REQUEST_KEY || REQUEST_KEY === 'PASTE_REQUEST_KEY' ||
+          !req.requestKey || req.requestKey !== REQUEST_KEY) {
+        return json_({ ok: false, error: 'Account requests are not configured on the server' });
+      }
+      var reqFolder = getFolder_();
+      return json_(req.action === 'requestAccount'
+        ? requestAccount_(reqFolder, req) : verifyLogin_(reqFolder, req));
+    }
     if (!req.key || req.key !== SYNC_KEY) return json_({ ok: false, error: 'Invalid sync key' });
     var folder = getFolder_();
     if (req.action === 'ping') {
@@ -91,6 +106,70 @@ function doPost(e) {
   } finally {
     lock.releaseLock();
   }
+}
+
+
+/* ===== Limited account-request actions (REQUEST_KEY only) =====
+   A new phone can request access and later check approval. These actions
+   never return register data; requestAccount returns ok only and
+   verifyLogin returns only that user's own profile (no password hash). */
+function cleanStr_(v, max) {
+  return String(v == null ? '' : v).trim().slice(0, max || 200);
+}
+function requestAccount_(folder, req) {
+  var u = req.user || {};
+  var fullName = cleanStr_(u.fullName, 120);
+  var email = cleanStr_(u.email, 160).toLowerCase();
+  var department = cleanStr_(u.department, 120);
+  var passwordHash = cleanStr_(u.passwordHash || u.passHash, 200);
+  if (!fullName || !department || !passwordHash ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, error: 'Please complete name, valid email, department and password' };
+  }
+  var allowedRoles = ['Storekeeper', 'Procurement Officer', 'Technician', 'Viewer'];
+  var role = allowedRoles.indexOf(u.role) >= 0 ? u.role : 'Viewer'; // Administrator never via request
+  var users = readModule_(folder, 'users');
+  var duplicate = users.some(function (x) {
+    return x && !x.deleted && String(x.email || '').toLowerCase() === email;
+  });
+  if (duplicate) {
+    return { ok: false, error: 'An account with this email already exists or is pending approval. Try signing in.' };
+  }
+  var pending = users.filter(function (x) { return x && !x.deleted && x.status === 'Pending'; }).length;
+  if (pending >= 50) {
+    return { ok: false, error: 'Too many pending account requests. Contact the administrator.' };
+  }
+  var id = cleanStr_(u.id, 80);
+  if (!id || users.some(function (x) { return x && x.id === id; })) id = 'usr-' + Utilities.getUuid();
+  var now = new Date().toISOString();
+  users.push({
+    id: id, fullName: fullName, email: email, department: department,
+    designation: cleanStr_(u.designation, 120),
+    employeeId: cleanStr_(u.employeeId, 80), role: role, status: 'Pending',
+    passHash: passwordHash, reason: cleanStr_(u.reason, 1000),
+    createdAt: now, createdBy: 'Self (request)', updatedAt: now,
+    updatedBy: 'Self (request)', updatedOn: now, version: 1, deleted: false
+  });
+  writeModule_(folder, 'users', users);
+  updateMirrorModule_(folder, 'users');
+  return { ok: true };
+}
+function verifyLogin_(folder, req) {
+  var email = cleanStr_(req.email, 160).toLowerCase();
+  var passwordHash = cleanStr_(req.passwordHash || req.passHash, 200);
+  var generic = { ok: false, error: 'Incorrect email or password' };
+  if (!email || !passwordHash) return generic;
+  var user = readModule_(folder, 'users').filter(function (x) {
+    return x && !x.deleted && String(x.email || '').toLowerCase() === email;
+  })[0];
+  if (!user || String(user.passHash || '') !== passwordHash) return generic;
+  if (user.status === 'Pending') return { ok: true, status: 'Pending' };
+  if (user.status !== 'Active') return generic;
+  return { ok: true, status: 'Active', user: {
+    id: user.id, fullName: user.fullName || '', email: user.email || email,
+    department: user.department || '', designation: user.designation || '',
+    employeeId: user.employeeId || '', role: user.role || 'Viewer', status: 'Active'
+  } };
 }
 
 /** Daily backup trigger target: run setupDailyBackup() once in the editor. */
@@ -181,20 +260,23 @@ function getMirror_(folder) {
   DriveApp.getFileById(ss.getId()).moveTo(folder);
   return ss;
 }
-function updateMirror_(folder) {
+function updateMirrorModule_(folder, m) {
   var ss = getMirror_(folder);
-  MODULES.forEach(function (m) {
-    var name = m.charAt(0).toUpperCase() + m.slice(1);
-    var sh = ss.getSheetByName(name) || ss.insertSheet(name);
-    var records = readModule_(folder, m).filter(function (r) { return !r.deleted; });
-    var rows = [HEADERS[m]];
-    records.forEach(function (r) {
-      rows.push(FIELDS[m].map(function (f) { return r[f] == null ? '' : String(r[f]); }));
-    });
-    sh.clearContents();
-    sh.getRange(1, 1, rows.length, HEADERS[m].length).setValues(rows);
-    sh.setFrozenRows(1);
+  var name = m.charAt(0).toUpperCase() + m.slice(1);
+  var sh = ss.getSheetByName(name) || ss.insertSheet(name);
+  var records = readModule_(folder, m).filter(function (r) { return !r.deleted; });
+  var rows = [HEADERS[m]];
+  records.forEach(function (r) {
+    rows.push(FIELDS[m].map(function (f) { return r[f] == null ? '' : String(r[f]); }));
   });
+  sh.clearContents();
+  sh.getRange(1, 1, rows.length, HEADERS[m].length).setValues(rows);
+  sh.setFrozenRows(1);
+  return ss;
+}
+function updateMirror_(folder) {
+  var ss = null;
+  MODULES.forEach(function (m) { ss = updateMirrorModule_(folder, m); });
   var first = ss.getSheets()[0];
   if (first && first.getName() === 'Sheet1' && ss.getSheets().length > 1) ss.deleteSheet(first);
 }

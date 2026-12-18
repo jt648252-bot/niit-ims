@@ -17,3 +17,8 @@ Notes
 - Drive folder appears in your Drive: NIIT IMS Data/data (master JSON), backup/ (snapshots), NIIT IMS Mirror (Sheets, read-only viewing).
 - App works offline; changes sync when internet returns. Same record edited on two devices: latest save wins, conflict shown in Settings → Google Drive Sync.
 - Viewer role devices only download, never upload.
+
+Account requests from new phones (v1.3.8)
+- The app contains the deployed Web App URL and a limited REQUEST_KEY, so "Request account" on a newly installed phone sends the request to the Drive master even before sync setup; the administrator sees it after sync (auto-sync on app open) in Overview + Settings → Users & Roles, and approving there syncs back.
+- In the DEPLOYED Apps Script only, set REQUEST_KEY to the value matching the app build (administrator keeps it; the repo/embedded code keeps the PASTE_REQUEST_KEY placeholder — never commit the real value publicly). Redeploy a new version after changing it.
+- After approval, the user signs in on their phone with email + password (checked with the server); they still need the Sync Key from the administrator (Settings → Google Drive Sync) to load inventory data. The request key alone cannot download or change data.
