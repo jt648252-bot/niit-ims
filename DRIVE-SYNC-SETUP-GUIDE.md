@@ -4,7 +4,7 @@ You do this once in the Google account that will own the data. No password is sh
 
 1. Open https://script.google.com → New project. Name it "NIIT IMS Drive Sync".
 2. Delete the sample code. In NIIT IMS: Settings → Google Drive Sync → "Copy Apps Script code". Paste it in the editor.
-3. In the code, change SYNC_KEY = 'CHANGE-THIS-KEY' to your own secret key (e.g. a long random word+numbers). Remember it — every device needs the same key.
+3. In the code, change SYNC_KEY = 'CHANGE-THIS-KEY' to your own secret key (e.g. a long random word+numbers). Remember it — every device needs the same key. Optional: to use your existing Drive folder as master, set FOLDER_ID = 'the ID from your folder link after /folders/'.
 4. Click Deploy → New deployment → type: Web app. Execute as: Me. Who has access: Anyone. Deploy. Approve the Google permission screen (it asks to access your Drive/Sheets — this is your own script).
 5. Copy the Web app URL (ends with /exec).
 6. Optional daily backup: in the editor, select function setupDailyBackup → Run once, approve.

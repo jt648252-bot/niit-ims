@@ -10,6 +10,7 @@
  */
 var SYNC_KEY = 'CHANGE-THIS-KEY';
 var FOLDER_NAME = 'NIIT IMS Data';
+var FOLDER_ID = ''; // Optional: paste your existing Drive folder ID (from its link .../folders/THIS_ID) to use that exact folder as master. Leave '' to auto-create/find by name.
 var MODULES = ['pcs','leds','stock','procurement','distribution','maintenance',
                'locations','categories','suppliers','users','audit'];
 var HEADERS = {
@@ -122,8 +123,13 @@ function merge_(master, incoming, module, conflicts) {
 }
 
 function getFolder_() {
-  var it = DriveApp.getFoldersByName(FOLDER_NAME);
-  var folder = it.hasNext() ? it.next() : DriveApp.createFolder(FOLDER_NAME);
+  var folder;
+  if (FOLDER_ID) {
+    folder = DriveApp.getFolderById(FOLDER_ID);
+  } else {
+    var it = DriveApp.getFoldersByName(FOLDER_NAME);
+    folder = it.hasNext() ? it.next() : DriveApp.createFolder(FOLDER_NAME);
+  }
   ensureSub_(folder, 'data'); ensureSub_(folder, 'backup'); ensureSub_(folder, 'exports');
   return folder;
 }
