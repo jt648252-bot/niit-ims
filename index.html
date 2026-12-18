@@ -583,10 +583,10 @@ function doRequest(ev){ev.preventDefault();
    authTab="signin";renderAuth();
    authMsg(false,"Request saved on this phone but not sent yet — check internet; it will send automatically when you reopen the app online. ("+String(err&&err.message||err)+")")}});
  return false}
-function signOut(){var u=me();if(u)audit("Sign out","Auth",u.email,"");DB.session=null;screenHistory=[];save();
+function signOut(){var u=me();if(u)audit("Sign out","Auth",u.email,"");DB.session=null;screenHistory=[];returnTo=null;save();
  document.getElementById("avatarMenu").style.display="none";renderAuth()}
 /* ================= Shell ================= */
-var screen="overview",assetTab="pcs",settingsTab="profile",screenHistory=[];
+var screen="overview",assetTab="pcs",settingsTab="profile",screenHistory=[],returnTo=null;
 var NAV=[["overview","Overview","🏠",null],["assets","Assets","🖥️","assets"],["stock","Stock Ledger","📦","stock"],
  ["procurement","Procurement","🛒","procurement"],["distribution","Distribution","⇄","distribution"],
  ["maintenance","Maintenance","🔧","maintenance"],["reports","Reports","📊","reports"],["settings","Settings","⚙️","settings"]];
@@ -598,19 +598,19 @@ var SCREEN_META={overview:["Operations Overview","Overview","Live inventory posi
  maintenance:["Maintenance Register","Maintenance","Log faults, repairs, service history and maintenance costs."],
  reports:["Reports","Reports","Filter, preview and export inventory reports."],
  settings:["Settings","Settings","Configure NIIT, NASTP Delta-3, access roles, reference data and backups."]};
-function enterApp(){screenHistory=[];document.getElementById("auth").style.display="none";document.getElementById("app").style.display="block";renderShell();go("overview");updateSyncPill();
+function enterApp(){screenHistory=[];returnTo=null;document.getElementById("auth").style.display="none";document.getElementById("app").style.display="block";renderShell();go("overview");updateSyncPill();
  if(syncConfigured()&&(syncCfg().auto||(me()&&me().role==="Administrator")))setTimeout(function(){syncNow(true)},800)}
 function renderShell(){var u=me();if(!u)return;
  document.getElementById("sidebar").innerHTML=
   '<div class="brand"><div class="logo-tile">NIIT</div><div><b>NIIT, NASTP Delta-3</b><small>Inventory Management</small></div></div>'+
   '<nav id="nav">'+NAV.filter(function(n){return !n[3]||can(n[3],"view")}).map(function(n){
-   return '<button data-nav="'+n[0]+'" onclick="go(\''+n[0]+'\')"><span class="ic">'+n[2]+'</span><span>'+n[1]+'</span></button>'}).join("")+"</nav>"+
+   return '<button data-nav="'+n[0]+'" onclick="goNav(\''+n[0]+'\')"><span class="ic">'+n[2]+'</span><span>'+n[1]+'</span></button>'}).join("")+"</nav>"+
   '<button id="collapseBtn" onclick="document.body.classList.toggle(\'collapsed\');this.textContent=document.body.classList.contains(\'collapsed\')?\'»\':\'« Collapse\'">« Collapse</button>'+
   '<div class="side-user"><div class="avatar">'+initials(u.fullName)+'</div><div><b>'+esc(u.fullName)+'</b><small>'+esc(u.role)+"</small></div></div>";
  document.getElementById("topbar").innerHTML=
   '<button id="burger" onclick="document.body.classList.toggle(\'nav-open\')">☰</button>'+
   '<div><div class="org">NIIT, NASTP DELTA-3 IMS</div><h2 id="topTitle"></h2></div>'+
-  '<button id="syncPill" class="sync-pill" title="Google Drive Sync" onclick="settingsTab=\'sync\';go(\'settings\')"><i></i><span>Not connected</span></button>'+
+  '<button id="syncPill" class="sync-pill" title="Google Drive Sync" onclick="settingsTab=\'sync\';goNav(\'settings\')"><i></i><span>Not connected</span></button>'+
   '<div class="secure"><i></i><span>Secure session</span></div>'+
   '<button class="avatar" onclick="toggleAvatarMenu(event)">'+initials(u.fullName)+"</button>";
 }
@@ -631,11 +631,14 @@ function savePassword(ev){ev.preventDefault();var u=me();
  if(u.passHash!==hash(document.getElementById("cpOld").value)){toast("Current password is incorrect");return false}
  if(document.getElementById("cpNew").value!==document.getElementById("cpNew2").value){toast("New passwords do not match");return false}
  u.passHash=hash(document.getElementById("cpNew").value);touchRecord(u);audit("Change password","Auth",u.email,"");save();closeModal();toast("Password changed");return false}
-function go(s,fromBack){if(!fromBack&&me()&&screen&&screen!==s){screenHistory.push(screen);if(screenHistory.length>30)screenHistory.shift();try{history.pushState({screen:s},"")}catch(e){}}screen=s;document.body.classList.remove("nav-open");
+function goNav(s){returnTo=null;go(s)}
+function goFromOverview(s,tab){returnTo="overview";if(tab)assetTab=tab;go(s,false,true)}
+function backToOverview(){returnTo=null;closeModal();while(screenHistory.length&&screenHistory[screenHistory.length-1]==="overview")screenHistory.pop();go("overview",true)}
+function go(s,fromBack,keepReturn){if(s==="overview")returnTo=null;if(!fromBack&&me()&&screen&&screen!==s){screenHistory.push(screen);if(screenHistory.length>30)screenHistory.shift();try{history.pushState({screen:s},"")}catch(e){}}screen=s;document.body.classList.remove("nav-open");
  document.querySelectorAll("#nav button").forEach(function(b){b.classList.toggle("on",b.dataset.nav===s)});
  document.getElementById("topTitle").textContent=SCREEN_META[s][1];
  var c=document.getElementById("content");
- var head='<div class="crumb">Overview / '+SCREEN_META[s][1]+'</div><div class="screen-head"><div class="eyebrow">'+
+ var head=(returnTo==="overview"&&s!=="overview"?'<button class="btn ghost sm" style="margin-bottom:10px" onclick="backToOverview()">‹ Back to Overview</button>':"")+'<div class="crumb">Overview / '+SCREEN_META[s][1]+'</div><div class="screen-head"><div class="eyebrow">'+
   SCREEN_META[s][0]+'</div><h1>'+(s==="overview"?"Welcome back":SCREEN_META[s][1])+"</h1><p>"+SCREEN_META[s][2]+"</p></div>";
  var body="";
  if(s==="overview")body=viewOverview();
@@ -658,9 +661,10 @@ function openModal(title,sub,html,wide){var b=document.getElementById("modalBox"
  document.getElementById("modalBack").style.display="flex"}
 function closeModal(){document.getElementById("modalBack").style.display="none"}
 document.getElementById("modalBack").addEventListener("click",function(e){if(e.target===this)closeModal()});
-window.__niitBack=function(){if(document.getElementById("modalBack").style.display==="flex"){closeModal();return true}
+window.__niitBack=function(){if(document.getElementById("modalBack").style.display==="flex"){if(returnTo==="overview"&&screen!=="overview"){backToOverview()}else closeModal();return true}
  if(document.body.classList.contains("nav-open")){document.body.classList.remove("nav-open");return true}
  if(!me())return false;
+ if(returnTo==="overview"&&screen!=="overview"){backToOverview();return true}
  if(screenHistory.length){go(screenHistory.pop(),true);return true}
  if(screen!=="overview"){go("overview",true);return true}return false};
 window.addEventListener("popstate",function(){window.__niitBack()});
@@ -676,8 +680,8 @@ function viewOverview(){
  var openM=L("maintenance").filter(function(m){return m.status==="Open"||m.status==="In Progress"});
  var pendP=L("procurement").filter(function(p){return p.status==="Pending"}).length;
  var kpis=[
-  ["🖥️ PCs",L("pcs").length,"<b>"+pcA+"</b> available · <b>"+(L("pcs").length-pcA)+"</b> issued","#2f7bf6","assets"],
-  ["📺 LED / Displays",L("leds").length,"<b>"+ledA+"</b> available · <b>"+(L("leds").length-ledA)+"</b> issued","#7c4dff","assets"],
+  ["🖥️ PCs",L("pcs").length,"<b>"+pcA+"</b> available · <b>"+(L("pcs").length-pcA)+"</b> issued","#2f7bf6","assets","pcs"],
+  ["📺 LED / Displays",L("leds").length,"<b>"+ledA+"</b> available · <b>"+(L("leds").length-ledA)+"</b> issued","#7c4dff","assets","leds"],
   ["⇄ Issued Equipment",activeDist().length,"<b>"+mism+"</b> mismatched pair"+(mism===1?"":"s"),"#0ea5a4","distribution"],
   ["📦 Stock Ledger Items",L("stock").length,"<b>"+low.length+"</b> low-stock alert"+(low.length===1?"":"s"),"#d98a06","stock"],
   ["🔧 Open Maintenance",openM.length,"<b>"+openM.filter(function(m){return m.priority==="Critical"}).length+"</b> critical","#d63a3a","maintenance"],
@@ -705,7 +709,7 @@ function viewOverview(){
  var recent=DB.audit.slice(0,6).map(function(a){return '<div class="act-row"><div><b>'+esc(a.action)+"</b> · "+esc(a.module)+(a.record?" · "+esc(a.record):"")+"<br><small>"+esc(a.user)+"</small></div><small>"+esc(a.at)+"</small></div>"}).join("")
   ||'<p style="color:var(--mut)">No activity yet. Actions you take will appear here.</p>';
  return '<div class="quick">'+quick+'</div>'+
- '<div class="kpis stagger">'+kpis.map(function(k){return '<div class="card kpi" style="--ac:'+k[3]+'" onclick="go(\''+k[4]+'\')"><div class="lab"><span>'+k[0]+'</span></div><div class="num">'+k[1]+'</div><div class="sub">'+k[2]+"</div></div>"}).join("")+"</div>"+
+ '<div class="kpis stagger">'+kpis.map(function(k){return '<div class="card kpi" style="--ac:'+k[3]+'" onclick="goFromOverview(\''+k[4]+'\',\''+(k[5]||"")+'\')"><div class="lab"><span>'+k[0]+'</span></div><div class="num">'+k[1]+'</div><div class="sub">'+k[2]+"</div></div>"}).join("")+"</div>"+
  '<div class="grid2"><div class="card"><h3>Asset availability</h3><div class="donut-wrap">'+donut+
   '<div class="legend"><span><i style="background:#22c55e"></i>Available — <b>'+avail+'</b></span><span><i style="background:#2f7bf6"></i>Issued — <b>'+issued+'</b></span><span><i style="background:#f59e0b"></i>Maintenance / retired — <b>'+other+"</b></span></div></div></div>"+
  '<div class="card"><h3>✨ Smart Insights</h3>'+insights.map(function(i){return '<div class="insight"><div class="dot" style="background:'+i[1]+'">'+i[0]+"</div><div><b>"+i[2]+"</b><small>"+i[3]+"</small></div></div>"}).join("")+"</div></div>"+
@@ -860,9 +864,10 @@ function toggleHdd2(btn){var wrap=btn.closest(".hdd2-wrap");if(!wrap)return;
 function openAddAsset(){openModal("Add Asset","Choose what to add.",
  '<button type="button" class="alloc asset-choice" onclick="chooseAddAsset(\'pcs\')"><span class="ac-ic">🖥️</span><span><b>Add PC</b><small>Add a new PC to the asset register</small></span></button>'+
  '<button type="button" class="alloc asset-choice" onclick="chooseAddAsset(\'leds\')"><span class="ac-ic">📺</span><span><b>Add LCD</b><small>Add a new LED / LCD display to the asset register</small></span></button>'+
- '<div class="modal-foot"><button type="button" class="btn ghost" onclick="closeModal()">‹ Back</button></div>')}
+ '<div class="modal-foot"><button type="button" class="btn ghost" onclick="backFromAddAsset()">‹ Back</button></div>')}
 function chooseAddAsset(key){assetTab=key;closeModal();go("assets");openRegForm(key)}
-function backFromAssetForm(){closeModal();go("assets",true)}
+function backFromAddAsset(){if(returnTo==="overview"&&screen!=="overview")backToOverview();else closeModal()}
+function backFromAssetForm(){if(returnTo==="overview"){backToOverview();return}closeModal();go("assets",true)}
 function openRegForm(key,id){if(key==="users")return openUserForm(id);
  var cfg=REG[key],r=id?DB[cfg.coll].filter(function(x){return x.id===id})[0]:{};
  var hasHdd2=["hdd2Make","hdd2Model","hdd2Type","hdd2SerialNo","hdd2Capacity"].some(function(k){return String(r[k]||"").trim()!==""});
@@ -881,7 +886,7 @@ function openRegForm(key,id){if(key==="users")return openUserForm(id);
  if(inHdd2)fieldsHtml+="</div></div></div></div>";
  openModal((id?"Edit ":"Add ")+cfg.singular,"",
   '<form onsubmit="return saveRecord(event,\''+key+"','"+(id||"")+'\')"><div class="form-grid">'+fieldsHtml+
-  '</div><div class="modal-foot">'+((key==="pcs"||key==="leds")?'<button type="button" class="btn ghost" style="margin-right:auto" onclick="backFromAssetForm()">‹ Back</button>':"")+'<button type="button" class="btn ghost" onclick="closeModal()">Cancel</button>'+
+  '</div><div class="modal-foot">'+((key==="pcs"||key==="leds")?'<button type="button" class="btn ghost" style="margin-right:auto" onclick="backFromAssetForm()">‹ Back</button>':"")+((key!=="pcs"&&key!=="leds"&&returnTo==="overview")?'<button type="button" class="btn ghost" style="margin-right:auto" onclick="backToOverview()">‹ Back</button>':"")+'<button type="button" class="btn ghost" onclick="closeModal()">Cancel</button>'+
   '<button class="btn primary">'+(id?"Save changes":"Save record")+"</button></div></form>",true)}
 function saveRecord(ev,key,id){ev.preventDefault();var cfg=REG[key],data={};
  cfg.fields.forEach(function(f){data[f.k]=document.getElementById("ff_"+f.k).value.trim()});
@@ -901,7 +906,7 @@ function openDetails(key,id){var cfg=REG[key],r=DB[cfg.coll].filter(function(x){
  if(key==="pcs"||key==="leds")items.push(["Availability",availability(r)]);
  items.push(["Id",r.id],["Updated by",r.updatedBy],["Updated on",r.updatedOn]);
  openModal(title,"",'<div class="detail-grid">'+items.map(function(i){return i[0]===null?'<h4 style="grid-column:1/-1;margin:6px 0 2px">'+esc(i[1])+"</h4>":"<div><small>"+esc(i[0])+"</small>"+esc(i[1]||"—")+"</div>"}).join("")+
-  '</div><div class="modal-foot"><button class="btn primary" onclick="closeModal()">Close</button></div>',true)}
+  '</div><div class="modal-foot">'+(returnTo==="overview"?'<button class="btn ghost" style="margin-right:auto" onclick="backToOverview()">‹ Back</button>':"")+'<button class="btn primary" onclick="closeModal()">Close</button></div>',true)}
 function deleteRecord(key,id){var cfg=REG[key],r=DB[cfg.coll].filter(function(x){return x.id===id})[0];if(!r)return;
  if(key==="users"&&r.id===DB.session){toast("You cannot delete your own account");return}
  if(!confirm("Delete this "+cfg.singular.toLowerCase()+" ("+(r[cfg.key]||"")+")? This cannot be undone."))return;
