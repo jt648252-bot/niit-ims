@@ -1366,23 +1366,42 @@ function syncModulesPayload(){var mods={};
  return mods}
 function syncSettingsPayload(){return{profile:DB.profile,alerts:DB.alerts,
  updatedAt:(DB.settingsMeta&&DB.settingsMeta.updatedAt)||"",version:(DB.settingsMeta&&DB.settingsMeta.version)||1}}
+var __syncCallbacks={},__syncSeq=0;
+window.__syncCallback=function(id,ok,status,body){
+ var cb=__syncCallbacks[id];if(!cb)return;delete __syncCallbacks[id];
+ clearTimeout(cb.timer);
+ if(ok)cb.resolve(body);
+ else cb.reject(new Error(body?String(body).slice(0,300):("Sync request failed (HTTP "+status+")")))};
+function syncTransport(url,bodyJson){
+ /* Android app: native bridge (WebView fetch from file:// fails vs Apps Script).
+    Web / GitHub Pages: plain fetch. */
+ if(window.AndroidSync&&typeof window.AndroidSync.post==="function"){
+  return new Promise(function(resolve,reject){
+   var id="sync"+(++__syncSeq)+"_"+Date.now();
+   var timer=setTimeout(function(){delete __syncCallbacks[id];
+    reject(new Error("Sync timed out — check internet and try Sync Now"))},60000);
+   __syncCallbacks[id]={resolve:resolve,reject:reject,timer:timer};
+   try{window.AndroidSync.post(url,bodyJson,id)}
+   catch(e){delete __syncCallbacks[id];clearTimeout(timer);
+    reject(new Error("Sync bridge error: "+String(e&&e.message||e)))}})}
+ var ctrl=(typeof AbortController!=="undefined")?new AbortController():null;
+ var timer2=ctrl?setTimeout(function(){ctrl.abort()},45000):null;
+ return fetch(url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},
+   body:bodyJson,redirect:"follow",signal:ctrl?ctrl.signal:undefined})
+  .then(function(res){return res.text()})
+  .then(function(text){if(timer2)clearTimeout(timer2);return text})
+  .catch(function(err){if(timer2)clearTimeout(timer2);
+   if(err&&err.name==="AbortError")throw new Error("Sync timed out");
+   throw err})}
 function syncPost(action,extra){
  var s=syncCfg();
  if(!syncConfigured())return Promise.reject(new Error("Not connected — paste Web App URL and Sync Key first"));
- if(navigator.onLine===false)return Promise.reject(new Error("Offline"));
- var ctrl=(typeof AbortController!=="undefined")?new AbortController():null;
- var timer=ctrl?setTimeout(function(){ctrl.abort()},45000):null;
- return fetch(s.url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},
-   body:JSON.stringify(syncPayload(action,extra)),redirect:"follow",
-   signal:ctrl?ctrl.signal:undefined})
-  .then(function(res){return res.text()})
-  .then(function(text){if(timer)clearTimeout(timer);
+ if(navigator.onLine===false)return Promise.reject(new Error("Offline — no internet connection"));
+ return syncTransport(s.url,JSON.stringify(syncPayload(action,extra)))
+  .then(function(text){
    var data;try{data=JSON.parse(text)}catch(e){throw new Error("Unexpected response from Apps Script — check the Web App URL")}
    if(!data||data.ok!==true)throw new Error((data&&data.error)||"Sync failed");
-   return data})
-  .catch(function(err){if(timer)clearTimeout(timer);
-   if(err&&err.name==="AbortError")throw new Error("Sync timed out");
-   throw err})}
+   return data})}
 function recordContentKey(r){var o={};Object.keys(r||{}).sort().forEach(function(k){
   if(k==="__avail"||k==="updatedOn")return;o[k]=r[k]});return JSON.stringify(o)}
 function addConflicts(list){if(!list||!list.length)return;var s=syncCfg();
@@ -1446,7 +1465,7 @@ function syncNow(silent){
  if(syncBusy)return Promise.resolve(false);
  if(!syncConfigured()){if(!silent)toast("Not connected — paste Web App URL and Sync Key first");return Promise.resolve(false)}
  if(navigator.onLine===false){syncCfg().dirty=syncCfg().dirty||pendingCount()>0;
-  setSyncError("");updateSyncPill();
+  setSyncError("Offline — no internet, "+pendingCount()+" change(s) waiting");save();updateSyncPill();
   if(!silent)toast("Offline — "+pendingCount()+" change(s) waiting");return Promise.resolve(false)}
  syncBusy=true;setSyncError("");updateSyncPill();
  var viewer=isViewer();
@@ -1460,8 +1479,8 @@ function syncNow(silent){
    refreshAfterSync(silent);return true})
   .catch(function(err){syncBusy=false;
    var msg=String(err&&err.message||err);
-   if(/offline|failed to fetch|network/i.test(msg)){syncCfg().dirty=true;setSyncError("")}
-   else setSyncError(msg);
+   if(/failed to fetch/i.test(msg))msg="Network error (failed to fetch) — check internet, then Sync Now";
+   syncCfg().dirty=true;setSyncError(msg);
    save();updateSyncPill();
    if(!silent)toast("Sync failed: "+msg);
    if(screen==="settings"&&settingsTab==="sync"&&!silent)go("settings");
