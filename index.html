@@ -189,6 +189,9 @@ details.adv .form-grid{margin-top:14px}
 .alloc{border:1.5px solid var(--line);border-radius:12px;padding:13px 15px;margin-bottom:10px;cursor:pointer;transition:.2s;display:flex;gap:12px;align-items:center}
 .alloc:hover{border-color:var(--blue2)}.alloc.sel{border-color:var(--blue);background:#eef5ff;box-shadow:0 0 0 3px rgba(47,123,246,.15)}
 .alloc input{width:19px;height:19px;accent-color:var(--blue)}
+.asset-choice{width:100%;text-align:left;background:#fff;font:inherit;color:inherit}
+.asset-choice .ac-ic{font-size:30px;line-height:1}
+.asset-choice b{font-size:17px}.asset-choice small{display:block;color:var(--mut);margin-top:2px}
 #toast{position:fixed;bottom:24px;left:50%;transform:translate(-50%,90px);background:var(--navy);color:#fff;font-weight:700;padding:14px 22px;border-radius:13px;z-index:200;transition:.4s cubic-bezier(.2,.9,.3,1);box-shadow:0 16px 40px rgba(0,0,0,.3);max-width:92vw;text-align:center}
 #toast.show{transform:translate(-50%,0)}
 #avatarMenu{position:fixed;top:66px;right:20px;background:#fff;border:1px solid var(--line);border-radius:15px;box-shadow:var(--sh);z-index:90;width:240px;padding:14px;display:none;animation:pop .25s both}
@@ -504,10 +507,10 @@ function doRequest(ev){ev.preventDefault();
  stampNewRecord(DB.users[L("users").length-1]);
  audit("Account request","Auth",email,role+" requested");save();
  authTab="signin";renderAuth();authMsg(true,"Request submitted. You can sign in after administrator approval.");return false}
-function signOut(){var u=me();if(u)audit("Sign out","Auth",u.email,"");DB.session=null;save();
+function signOut(){var u=me();if(u)audit("Sign out","Auth",u.email,"");DB.session=null;screenHistory=[];save();
  document.getElementById("avatarMenu").style.display="none";renderAuth()}
 /* ================= Shell ================= */
-var screen="overview",assetTab="pcs",settingsTab="profile";
+var screen="overview",assetTab="pcs",settingsTab="profile",screenHistory=[];
 var NAV=[["overview","Overview","🏠",null],["assets","Assets","🖥️","assets"],["stock","Stock Ledger","📦","stock"],
  ["procurement","Procurement","🛒","procurement"],["distribution","Distribution","⇄","distribution"],
  ["maintenance","Maintenance","🔧","maintenance"],["reports","Reports","📊","reports"],["settings","Settings","⚙️","settings"]];
@@ -519,7 +522,7 @@ var SCREEN_META={overview:["Operations Overview","Overview","Live inventory posi
  maintenance:["Maintenance Register","Maintenance","Log faults, repairs, service history and maintenance costs."],
  reports:["Reports","Reports","Filter, preview and export inventory reports."],
  settings:["Settings","Settings","Configure NIIT, NASTP Delta-3, access roles, reference data and backups."]};
-function enterApp(){document.getElementById("auth").style.display="none";document.getElementById("app").style.display="block";renderShell();go("overview");updateSyncPill();
+function enterApp(){screenHistory=[];document.getElementById("auth").style.display="none";document.getElementById("app").style.display="block";renderShell();go("overview");updateSyncPill();
  if(syncCfg().auto&&syncConfigured())setTimeout(function(){syncNow(true)},800)}
 function renderShell(){var u=me();if(!u)return;
  document.getElementById("sidebar").innerHTML=
@@ -552,7 +555,7 @@ function savePassword(ev){ev.preventDefault();var u=me();
  if(u.passHash!==hash(document.getElementById("cpOld").value)){toast("Current password is incorrect");return false}
  if(document.getElementById("cpNew").value!==document.getElementById("cpNew2").value){toast("New passwords do not match");return false}
  u.passHash=hash(document.getElementById("cpNew").value);touchRecord(u);audit("Change password","Auth",u.email,"");save();closeModal();toast("Password changed");return false}
-function go(s){screen=s;document.body.classList.remove("nav-open");
+function go(s,fromBack){if(!fromBack&&me()&&screen&&screen!==s){screenHistory.push(screen);if(screenHistory.length>30)screenHistory.shift();try{history.pushState({screen:s},"")}catch(e){}}screen=s;document.body.classList.remove("nav-open");
  document.querySelectorAll("#nav button").forEach(function(b){b.classList.toggle("on",b.dataset.nav===s)});
  document.getElementById("topTitle").textContent=SCREEN_META[s][1];
  var c=document.getElementById("content");
@@ -581,7 +584,10 @@ function closeModal(){document.getElementById("modalBack").style.display="none"}
 document.getElementById("modalBack").addEventListener("click",function(e){if(e.target===this)closeModal()});
 window.__niitBack=function(){if(document.getElementById("modalBack").style.display==="flex"){closeModal();return true}
  if(document.body.classList.contains("nav-open")){document.body.classList.remove("nav-open");return true}
- if(screen!=="overview"&&me()){go("overview");return true}return false};
+ if(!me())return false;
+ if(screenHistory.length){go(screenHistory.pop(),true);return true}
+ if(screen!=="overview"){go("overview",true);return true}return false};
+window.addEventListener("popstate",function(){window.__niitBack()});
 window.__tmbBack=window.__niitBack;
 /* ================= Overview + Smart Insights ================= */
 function warrantySoon(){var days=DB.alerts.warrantyDays||30,lim=new Date(Date.now()+days*864e5);
@@ -616,7 +622,7 @@ function viewOverview(){
   ["⏰","#efe7ff",overdueDist().length+" overdue return"+(overdueDist().length===1?"":"s"),"Issued equipment past its return date."],
   ["👤","#e5f7ec",pendUsers+" pending account request"+(pendUsers===1?"":"s"),pendUsers?"Approve from Settings → Users & Roles.":"No account requests waiting."]];
  var quick="";
- if(can("assets","create"))quick+='<button class="btn primary" onclick="assetTab=\'pcs\';go(\'assets\');openRegForm(\'pcs\')">＋ Add asset</button>';
+ if(can("assets","create"))quick+='<button class="btn primary" onclick="openAddAsset()">＋ Add asset</button>';
  if(can("stock","create"))quick+='<button class="btn" onclick="go(\'stock\');openRegForm(\'stock\')">⇄ Add stock</button>';
  if(can("distribution","create"))quick+='<button class="btn" onclick="go(\'distribution\');openIssueWizard()">↗ Issue equipment</button>';
  if(can("maintenance","create"))quick+='<button class="btn" onclick="go(\'maintenance\');openRegForm(\'maintenance\')">⚙ Log maintenance</button>';
@@ -725,7 +731,7 @@ function registerCard(key){var cfg=REG[key],st=rs(key),all=L(cfg.coll),rows=regF
  '<div class="toolbar"><div class="search"><input placeholder="'+cfg.searchPh+'" value="'+esc(st.q)+'" oninput="rs(\''+key+'\').q=this.value;rs(\''+key+'\').page=1;refreshReg(\''+key+'\',true)"></div><div class="sp"></div>'+
  (canC?'<button class="btn" onclick="openImport(\''+key+'\')">⬆ Import</button>':"")+
  '<button class="btn" onclick="exportCSV(\''+key+'\')">⬇ Export</button>'+
- (canC?'<button class="btn primary" onclick="openRegForm(\''+key+'\')">＋ Manual Entry</button>':"")+"</div>"+
+ (canC?'<button class="btn primary" onclick="'+((key==="pcs"||key==="leds")?"openAddAsset()":"openRegForm('"+key+"')")+'">＋ Manual Entry</button>':"")+"</div>"+
  '<div class="bulk-bar" style="display:'+(selCount?"flex":"none")+'"><span>'+selCount+' selected</span>'+
  (canD?'<button class="btn danger sm" onclick="bulkDelete(\''+key+'\')">🗑 Delete selected</button>':"")+
  '<button class="btn ghost sm" onclick="rs(\''+key+'\').sel={};refreshReg(\''+key+'\')">Clear</button></div>'+
@@ -775,6 +781,12 @@ function fieldInput(f,val){var v=esc(val||""),id="ff_"+f.k;
 function toggleHdd2(btn){var wrap=btn.closest(".hdd2-wrap");if(!wrap)return;
  var open=wrap.classList.toggle("open");btn.setAttribute("aria-expanded",open?"true":"false");
  btn.querySelector(".hdd2-label").textContent=open?"－ HDD 2 (optional)":"＋ Add HDD 2 (optional)"}
+function openAddAsset(){openModal("Add Asset","Choose what to add.",
+ '<button type="button" class="alloc asset-choice" onclick="chooseAddAsset(\'pcs\')"><span class="ac-ic">🖥️</span><span><b>Add PC</b><small>Add a new PC to the asset register</small></span></button>'+
+ '<button type="button" class="alloc asset-choice" onclick="chooseAddAsset(\'leds\')"><span class="ac-ic">📺</span><span><b>Add LCD</b><small>Add a new LED / LCD display to the asset register</small></span></button>'+
+ '<div class="modal-foot"><button type="button" class="btn ghost" onclick="closeModal()">‹ Back</button></div>')}
+function chooseAddAsset(key){assetTab=key;closeModal();go("assets");openRegForm(key)}
+function backFromAssetForm(){closeModal();go("assets",true)}
 function openRegForm(key,id){if(key==="users")return openUserForm(id);
  var cfg=REG[key],r=id?DB[cfg.coll].filter(function(x){return x.id===id})[0]:{};
  var hasHdd2=["hdd2Make","hdd2Model","hdd2Type","hdd2SerialNo","hdd2Capacity"].some(function(k){return String(r[k]||"").trim()!==""});
@@ -793,7 +805,7 @@ function openRegForm(key,id){if(key==="users")return openUserForm(id);
  if(inHdd2)fieldsHtml+="</div></div></div></div>";
  openModal((id?"Edit ":"Add ")+cfg.singular,"",
   '<form onsubmit="return saveRecord(event,\''+key+"','"+(id||"")+'\')"><div class="form-grid">'+fieldsHtml+
-  '</div><div class="modal-foot"><button type="button" class="btn ghost" onclick="closeModal()">Cancel</button>'+
+  '</div><div class="modal-foot">'+((key==="pcs"||key==="leds")?'<button type="button" class="btn ghost" style="margin-right:auto" onclick="backFromAssetForm()">‹ Back</button>':"")+'<button type="button" class="btn ghost" onclick="closeModal()">Cancel</button>'+
   '<button class="btn primary">'+(id?"Save changes":"Save record")+"</button></div></form>",true)}
 function saveRecord(ev,key,id){ev.preventDefault();var cfg=REG[key],data={};
  cfg.fields.forEach(function(f){data[f.k]=document.getElementById("ff_"+f.k).value.trim()});
