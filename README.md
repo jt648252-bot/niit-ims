@@ -7,7 +7,7 @@ Web + Android inventory management: Assets (PCs with two HDDs + LED/LCD displays
 - **Android:** APK built from the same app (offline, local data + Drive Sync).
 
 ## Google Drive Sync (single master location)
-All devices can manage the same data from one Google Drive folder ("NIIT IMS Data") with a Sheets mirror and daily backups. One-time setup: see `DRIVE-SYNC-SETUP-GUIDE.md`. The Apps Script bridge code is in `apps-script/Code.gs` — set your own secret `SYNC_KEY` before deploying; never commit your real key.
+All devices can manage the same data from one Google Drive folder ("NIIT IMS Data") with a Sheets mirror and daily backups. One-time setup: see `DRIVE-SYNC-SETUP-GUIDE.md`. The Apps Script bridge code is in `apps-script/Code.gs`. Protocol V2: no sync key — approved users sign in and each device gets its own secure token automatically. See `DRIVE-SYNC-PROTOCOL.md`.
 
 ## Docs
 - `SPEC.md` — full feature/column specification
@@ -16,4 +16,4 @@ All devices can manage the same data from one Google Drive folder ("NIIT IMS Dat
 - `DRIVE-SYNC-SETUP-GUIDE.md` — setup steps
 
 ## Security note
-First login is a default Administrator account — change its password immediately after first sign-in, especially since this repository is public. Keep your Drive Sync Key private.
+There is no default account or password. Sign in with an approved account, request an account, or create the first Administrator when the master is empty. Never commit real folder IDs, tokens, or passwords to this public repository.

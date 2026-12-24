@@ -1,22 +1,21 @@
-# NIIT IMS Drive Sync Protocol (combined build, 18 Dec 2026)
-Master: ONE Google Drive folder "NIIT IMS Data" in user's Google account, accessed via a Google Apps Script Web App deployed by the user (script code provided in app Settings + setup guide). Sheets mirror = spreadsheet "NIIT IMS Mirror" in same folder, read-only tabs per register, refreshed on sync. Backups = backup/ snapshots in Drive folder (daily via script trigger + before import/bulk delete from app request).
+# NIIT IMS Drive Sync Protocol V2 (security pass, 24 Dec 2026)
+Master: ONE Google Drive folder "NIIT IMS Data" in the owner's Google account, accessed via a Google Apps Script Web App. Sheets mirror = spreadsheet "NIIT IMS Mirror" in the same folder, read-only tabs per register, refreshed on push. Backups = backup/ snapshots in the folder (daily via script trigger + Snapshot Now, Administrator only).
 
-## Why Apps Script bridge
-Drive API OAuth needs a Google Cloud project + per-device sign-in + authorized origins; Apps Script runs as the folder owner, devices connect with Web App URL + secret Sync Key. No passwords in app. Admin can revoke by redeploying/changing key.
+## Security model
+- No shared Sync Key, no request key, no default account/password. Nothing secret is built into the app.
+- Passwords: client derives a PBKDF2-HMAC-SHA256 proof (210,000 iterations, per-user 16-byte salt; native Android bridge / WebCrypto / pure-JS fallback). Server stores only `passSalt`, `passIter`, `passHash = SHA256('niit-v2$' + proof)`. Hash-only login is rejected.
+- Legacy accounts (old djb2 `passHash`, no salt) upgrade once at sign-in: password is sent once over HTTPS with a new salt/proof and immediately replaced by the v2 hash.
+- Sign-in returns a random per-device sync token (90-day expiry, max 10 devices/user). Server stores only `SHA256(token)` in `user.syncTokens[]`. Every ping/pull/push/snapshot derives user/role/permissions from the token; client-sent role/key fields are ignored.
+- Rate limits: 5 failed logins / 15 min per email, loginSalt and account-request limits per email, pending-request cap 50.
+- Users + audit modules are Administrator-only; `passHash/passSalt/passIter/syncTokens/localPass*` are stripped from every response and from client push payloads. Audit push is append-only with the authenticated user rewritten server-side.
+- Push authorization by master role/permissions (Administrator all; Viewer none/pull-only; Technician maintenance create/edit; Storekeeper assets/stock/distribution/maintenance create/edit + stock delete; Procurement Officer procurement create/edit/delete; Custom from master permissions). Settings push Administrator only. Denied records are skipped and reported in the conflict log.
+- Admin create/reset password sends transient `newPasswordSalt/newPasswordIter/newPasswordProof` in the users push (memory only on the client, never persisted); server sets the v2 hash and revokes that user's tokens. Self-demotion/self-deactivation/last-admin removal are blocked server-side.
+- Own password change (`changePassword`) verifies the current proof online, revokes all tokens, returns a fresh token.
 
-## API (POST JSON to Web App URL; Apps Script doPost, also doGet ?action=ping)
-Request: {key, action, deviceId, deviceName, userEmail, modules?: {pcs:[records], leds:[], stock:[], procurement:[], distribution:[], maintenance:[], locations:[], categories:[], suppliers:[], users:[], settings:{}, audit:[]}, since?: iso}
-Actions:
-- ping -> {ok:true, folderName, folderId, sheetUrl, serverTime}
-- pull -> {ok:true, modules:{...all master records incl tombstones}, serverTime, version}
-- push -> merge per record by id: higher updatedAt wins (tie: higher version), tombstones (deleted:true) retained; returns {ok:true, modules:{merged master}, conflicts:[{module,id,keptUpdatedAt,droppedUpdatedAt}], serverTime}
-- snapshot -> copies data files to backup/YYYY-MM-DD-HHmm/ returns {ok:true, path}
-Script stores each module as data/<module>.json in Drive folder; updates Sheets mirror tabs after push/pull (headers = current table columns incl two-HDD PC columns and LED columns); LockService around writes; validates key; audit entries appended/merged by id.
+## API (POST JSON text/plain to Web App /exec URL)
+Public: `setupStatus {}` -> `{ok,hasUsers}`; `setupAdmin {user:{id,fullName,email,department,designation,employeeId,passwordSalt,passwordIter,passwordProof},deviceName}` (only when no users; creates Administrator + token); `requestAccount {user:{...,role,reason,passwordSalt,passwordIter,passwordProof}}` (Pending, role never Administrator); `loginSalt {email}` -> `{ok,exists,legacy,salt,iter}`; `verifyLogin {email,passwordProof,deviceName}` or legacy `{email,password,newPasswordSalt,newPasswordIter,newPasswordProof,deviceName}` -> Pending (no token) or Active profile + `syncToken` + `tokenExpiresAt`.
+Authenticated `{syncToken,...}`: `ping` (folder/Sheets links + profile), `pull`, `push {modules,settings?}` (per-record merge, higher updatedAt wins, tombstones retained; returns visible modules + conflicts), `snapshot` (Administrator), `changePassword {currentPasswordProof,newPasswordSalt,newPasswordIter,newPasswordProof,deviceName}`, `revokeSync`.
+Script stores each module as data/<module>.json; LockService around requests; Sheets mirror updated after push.
 
-## Record sync fields (every register record)
-id (stable unique), createdAt, createdBy, updatedAt, updatedBy, version (int, +1 each edit), deleted (bool tombstone; deletes set deleted:true instead of removing when sync configured; local lists hide tombstones). Users: password stored only as hash in sync payload. Settings: single object with updatedAt/version.
-
-## App behaviour (web + Android identical)
-Settings → Google Drive Sync section: setup guide steps, copy Apps Script code button (web) / view code, Web App URL field, Sync Key field, Device name field, Connect & Test, Sync Now, Auto-sync toggle (on save + every 60s check + on open), Disconnect, status (Not connected / Synced ✓ time / Syncing… / Offline — N changes waiting / Error), folder + Sheets mirror links after connect, Snapshot Now button, conflict log view (last conflicts).
-Header sync status pill. Offline: changes queue locally (dirty flag), sync when online. First connect: choice Upload this device as master / Download Drive master (replace local, auto local backup first) / Merge both (per-record merge) — default Merge. Viewer role: pull only, no push. Duplicate guard Reg No/SKU on merge -> conflict log.
-Until user pastes URL+key, app works exactly as now (local/server data), sync shows Not connected with setup steps. Never claim connected/synced without successful ping/push response.
+## App behaviour (web + Android)
+Fresh install has no account: sign in online with an approved account, request an account, or create the first Administrator if the master is empty. Approved sign-in stores the device token automatically — no key from the administrator. Local offline sign-in uses a separate-salt PBKDF2 verifier (`localPass*`, never synced). Settings → Google Drive Sync shows account sync status, device name, auto-sync, Connect & Test, Sync Now, Snapshot Now (Administrator), Disconnect/revoke this device, folder/Sheets links, conflict log, and setup steps with Copy Apps Script code. Auth failure clears the token and prompts "Security upgraded — sign in again online" without losing local data or queued changes. Viewer pull-only. Never claim synced without a successful server response.

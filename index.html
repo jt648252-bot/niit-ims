@@ -371,23 +371,122 @@ img,svg,video,canvas,textarea{max-width:100%}
 "use strict";
 /* ================= Core store ================= */
 var LS="niit_ims_v1";
-/* Built-in account-request endpoint: a newly installed phone can reach the
-   administrator before any sync setup. REQUEST_KEY is a limited key — it can
-   only send an account request / check approval, never pull or push data. */
+/* Built-in Drive endpoint (Protocol V2): no shared key is built into the
+   app. Sign-in derives a PBKDF2 proof and the server returns a random
+   per-device sync token; role/permissions are derived server-side. */
 var SYNC_URL_DEFAULT="https://script.google.com/macros/s/AKfycbzVPAVv2INhVmWGU2bPCV4ihgR03XNDeJR9FXnl6hGe2SONDzfRwKYUkHnW2bfUCvdu/exec";
-var REQUEST_KEY="NIIT-REQ-1ab7700c022d462d4c2a70e1";
+var PBKDF2_ITER=210000;
 function uid(){return "id"+Date.now().toString(36)+Math.random().toString(36).slice(2,8)}
-function hash(p){var h=5381,s="niit$"+p;for(var i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;return "h"+h.toString(36)}
+/* Old djb2 — ONLY to check a pre-upgrade local record / one-time legacy
+   server migration. Never used for new passwords. */
+function legacyHash(p){var h=5381,s="niit$"+p;for(var i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;return "h"+h.toString(36)}
+/* ---- PBKDF2-HMAC-SHA256 proof derivation ----
+   Android: native AndroidCrypto bridge. Web: crypto.subtle.
+   Fallback: pure-JS SHA-256/HMAC/PBKDF2 below. */
+function b64FromBytes(bytes){var bin="";for(var i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);return btoa(bin)}
+function bytesFromB64(b64){var bin=atob(String(b64||"")),out=new Uint8Array(bin.length);
+ for(var i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);return out}
+function utf8Bytes(str){if(typeof TextEncoder!=="undefined")return new TextEncoder().encode(str);
+ var u=unescape(encodeURIComponent(str)),out=new Uint8Array(u.length);
+ for(var i=0;i<u.length;i++)out[i]=u.charCodeAt(i);return out}
+function randomSaltB64(){var bytes=new Uint8Array(16);
+ if(window.crypto&&crypto.getRandomValues)crypto.getRandomValues(bytes);
+ else for(var i=0;i<16;i++)bytes[i]=Math.floor(Math.random()*256);
+ return b64FromBytes(bytes)}
+var __cryptoCallbacks={},__cryptoSeq=0;
+window.__cryptoCallback=function(id,ok,value){var cb=__cryptoCallbacks[id];if(!cb)return;
+ delete __cryptoCallbacks[id];clearTimeout(cb.timer);
+ if(ok)cb.resolve(value);else cb.reject(new Error(value||"Password derivation failed"))};
+function sha256Pure(bytes){
+ var K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+ var H=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+ var len=bytes.length,bitLen=len*8;
+ var padded=new Uint8Array(((len+9+63)>>6)<<6);padded.set(bytes);padded[len]=0x80;
+ var dv=new DataView(padded.buffer);dv.setUint32(padded.length-4,bitLen>>>0);
+ dv.setUint32(padded.length-8,Math.floor(bitLen/4294967296));
+ var w=new Uint32Array(64);
+ function rr(x,n){return (x>>>n)|(x<<(32-n))}
+ for(var off=0;off<padded.length;off+=64){
+  for(var t=0;t<16;t++)w[t]=dv.getUint32(off+t*4);
+  for(t=16;t<64;t++){var s0=rr(w[t-15],7)^rr(w[t-15],18)^(w[t-15]>>>3);
+   var s1=rr(w[t-2],17)^rr(w[t-2],19)^(w[t-2]>>>10);
+   w[t]=(w[t-16]+s0+w[t-7]+s1)>>>0}
+  var a=H[0],b=H[1],c=H[2],d=H[3],e=H[4],f=H[5],g=H[6],h=H[7];
+  for(t=0;t<64;t++){var S1=rr(e,6)^rr(e,11)^rr(e,25),ch=(e&f)^(~e&g);
+   var t1=(h+S1+ch+K[t]+w[t])>>>0,S0=rr(a,2)^rr(a,13)^rr(a,22),maj=(a&b)^(a&c)^(b&c);
+   var t2=(S0+maj)>>>0;h=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0}
+  H[0]=(H[0]+a)>>>0;H[1]=(H[1]+b)>>>0;H[2]=(H[2]+c)>>>0;H[3]=(H[3]+d)>>>0;
+  H[4]=(H[4]+e)>>>0;H[5]=(H[5]+f)>>>0;H[6]=(H[6]+g)>>>0;H[7]=(H[7]+h)>>>0}
+ var out=new Uint8Array(32),odv=new DataView(out.buffer);
+ for(var i=0;i<8;i++)odv.setUint32(i*4,H[i]);
+ return out}
+function hmacSha256Pure(key,msg){
+ if(key.length>64)key=sha256Pure(key);
+ var ipad=new Uint8Array(64+msg.length),opad=new Uint8Array(64+32);
+ for(var i=0;i<64;i++){var k=i<key.length?key[i]:0;ipad[i]=k^0x36;opad[i]=k^0x5c}
+ ipad.set(msg,64);opad.set(sha256Pure(ipad),64);
+ return sha256Pure(opad)}
+function pbkdf2Pure(password,saltB64,iter){
+ var pw=utf8Bytes(String(password)),salt=bytesFromB64(saltB64);
+ var block=new Uint8Array(salt.length+4);block.set(salt);block[salt.length+3]=1;
+ var u=hmacSha256Pure(pw,block),out=new Uint8Array(u);
+ for(var i=1;i<iter;i++){u=hmacSha256Pure(pw,u);
+  for(var j=0;j<32;j++)out[j]^=u[j]}
+ return b64FromBytes(out)}
+function deriveProof(password,saltB64,iter){
+ iter=Number(iter)||PBKDF2_ITER;
+ if(window.AndroidCrypto&&typeof window.AndroidCrypto.derive==="function"){
+  return new Promise(function(resolve,reject){
+   var id="crypto"+(++__cryptoSeq)+"_"+Date.now();
+   var timer=setTimeout(function(){delete __cryptoCallbacks[id];
+    reject(new Error("Password derivation timed out"))},60000);
+   __cryptoCallbacks[id]={resolve:resolve,reject:reject,timer:timer};
+   try{window.AndroidCrypto.derive(String(password),String(saltB64),iter,id)}
+   catch(e){delete __cryptoCallbacks[id];clearTimeout(timer);reject(e)}})}
+ if(window.crypto&&crypto.subtle&&crypto.subtle.importKey){
+  return crypto.subtle.importKey("raw",utf8Bytes(String(password)),"PBKDF2",false,["deriveBits"])
+   .then(function(key){return crypto.subtle.deriveBits(
+    {name:"PBKDF2",salt:bytesFromB64(saltB64),iterations:iter,hash:"SHA-256"},key,256)})
+   .then(function(bits){return b64FromBytes(new Uint8Array(bits))})}
+ return Promise.resolve().then(function(){return pbkdf2Pure(password,saltB64,iter)})}
+function newPasswordProof(password){
+ var salt=randomSaltB64();
+ return deriveProof(password,salt,PBKDF2_ITER).then(function(proof){
+  return {passwordSalt:salt,passwordIter:PBKDF2_ITER,passwordProof:proof}})}
+/* Local offline verifier: separate salt from the server proof, so the
+   stored value cannot be replayed to the server. */
+function setLocalVerifier(user,password){
+ var salt=randomSaltB64();
+ return deriveProof(password,salt,PBKDF2_ITER).then(function(proof){
+  user.localPassSalt=salt;user.localPassIter=PBKDF2_ITER;user.localPassHash=proof;
+  delete user.passHash;return user})}
+function checkLocalPassword(user,password){
+ if(!user)return Promise.resolve(false);
+ if(user.localPassSalt&&user.localPassHash){
+  return deriveProof(password,user.localPassSalt,user.localPassIter||PBKDF2_ITER)
+   .then(function(proof){return proof===user.localPassHash})
+   .catch(function(){return false})}
+ if(user.passHash)return Promise.resolve(user.passHash===legacyHash(password));
+ return Promise.resolve(false)}
+var SECRET_USER_FIELDS=["passHash","passSalt","passIter","syncTokens",
+ "localPassSalt","localPassHash","localPassIter","password","pass",
+ "plainPassword","passwordHash","passwordProof"];
+function stripUserSecrets(rec){var o=JSON.parse(JSON.stringify(rec||{}));
+ SECRET_USER_FIELDS.forEach(function(k){delete o[k]});return o}
+/* Admin create/reset password proofs live in memory only until the
+   users push succeeds — never persisted in the local DB. */
+var pendingUserSecrets={};
 function today(){return new Date().toISOString().slice(0,10)}
 function nowStr(){return new Date().toLocaleString()}
 function isoNow(){return new Date().toISOString()}
 var SYNC_COLLS=["pcs","leds","stock","procurement","distribution","maintenance","locations","categories","suppliers","users","audit"];
-function defaultSync(){return{url:"",key:"",deviceId:uid(),deviceName:"",auto:false,connected:false,
+function defaultSync(){return{url:SYNC_URL_DEFAULT,token:"",tokenExpiresAt:"",legacyKey:"",
+ deviceId:uid(),deviceName:"",auto:true,connected:false,needsRelogin:false,
  folderName:"",folderId:"",folderUrl:"",sheetUrl:"",lastSync:"",lastSyncISO:"",lastSnapshot:"",
  lastError:"",dirty:false,firstConnectDone:false,conflicts:[]}}
 function L(coll){return (DB[coll]||[]).filter(function(r){return r&&!r.deleted})}
 function actorName(){var u=(typeof me==="function")?me():null;return u?(u.email||u.fullName):"System"}
-function markDirty(){if(DB.sync&&DB.sync.url&&DB.sync.key){DB.sync.dirty=true;DB.sync.lastError=""}
+function markDirty(){if(DB.sync){DB.sync.dirty=true;DB.sync.lastError=""}
  if(typeof updateSyncPill==="function")updateSyncPill();
  if(typeof scheduleAutoSync==="function")scheduleAutoSync()}
 function stampNewRecord(r){var now=isoNow(),who=actorName();
@@ -407,8 +506,7 @@ function touchRecord(r){if(!r)return r;var now=isoNow();
  r.version=(Number(r.version)||1)+1;if(r.deleted==null)r.deleted=false;
  markDirty();return r}
 function tombstoneRecord(coll,id){var r=(DB[coll]||[]).filter(function(x){return x.id===id})[0];if(!r)return;
- if(DB.sync&&DB.sync.url&&DB.sync.key){r.deleted=true;touchRecord(r)}
- else DB[coll]=DB[coll].filter(function(x){return x.id!==id})}
+ r.deleted=true;touchRecord(r)}
 function touchSettings(){if(!DB.settingsMeta)DB.settingsMeta={updatedAt:"",version:1};
  DB.settingsMeta.updatedAt=isoNow();DB.settingsMeta.version=(Number(DB.settingsMeta.version)||1)+1;markDirty()}
 function migrateSyncData(){var changed=false,now=isoNow();
@@ -419,6 +517,13 @@ function migrateSyncData(){var changed=false,now=isoNow();
  else{var d=defaultSync();Object.keys(d).forEach(function(k){if(DB.sync[k]==null){DB.sync[k]=d[k];changed=true}})}
  if(!DB.settingsMeta){DB.settingsMeta={updatedAt:"",version:1};changed=true}
  if(!Array.isArray(DB.pendingRequests)){DB.pendingRequests=[];changed=true}
+ if(DB.sync.key){DB.sync.legacyKey=DB.sync.key;delete DB.sync.key;changed=true}
+ if(!DB.sync.url){DB.sync.url=SYNC_URL_DEFAULT;changed=true}
+ DB.pendingRequests=DB.pendingRequests.filter(function(q){
+  return q&&q.payload&&q.payload.user&&q.payload.user.passwordProof});
+ (DB.users||[]).forEach(function(u){if(!u)return;
+  ["passSalt","passIter","syncTokens"].forEach(function(k){
+   if(u[k]!=null){delete u[k];changed=true}})});
  (DB.users||[]).forEach(function(u){if(u&&!u.permissions&&typeof ROLE_PRESETS!=="undefined"){
   u.permissions=JSON.parse(JSON.stringify(ROLE_PRESETS[u.role]||ROLE_PRESETS.Viewer));changed=true}})
  SYNC_COLLS.forEach(function(c){DB[c].forEach(function(r){if(!r||typeof r!=="object")return;
@@ -434,7 +539,7 @@ function migrateSyncData(){var changed=false,now=isoNow();
   if(r.deleted==null){r.deleted=false;changed=true}
   if(c==="audit"&&!r.at&&r.time){r.at=r.time;changed=true}
  })});
- if(changed&&DB.sync.url&&DB.sync.key)DB.sync.dirty=true;
+ if(changed)DB.sync.dirty=true;
  return changed}
 var MODULES=["assets","stock","procurement","distribution","maintenance","reports","settings"];
 var MOD_LABEL={assets:"Assets",stock:"Stock Ledger",procurement:"Procurement",distribution:"Distribution",maintenance:"Maintenance",reports:"Reports",settings:"Settings"};
@@ -447,7 +552,8 @@ var ROLE_PRESETS={
  "Viewer":perms({assets:"v",stock:"v",procurement:"v",distribution:"v",maintenance:"v",reports:"v"})
 };
 function seedDB(){return{
- users:[{id:uid(),fullName:"Administrator",email:"admin@niit.edu.pk",department:"IT",designation:"System Administrator",employeeId:"",role:"Administrator",status:"Active",passHash:hash("admin123"),permissions:JSON.parse(JSON.stringify(ROLE_PRESETS["Administrator"])),reason:"",createdAt:nowStr(),updatedBy:"System",updatedOn:nowStr()}],
+ users:[], /* fresh install: no default account/password — sign in online,
+   request an account, or create the first Administrator if the master is empty */
  pcs:[],leds:[],stock:[],procurement:[],distribution:[],maintenance:[],locations:[],suppliers:[],
  categories:["PCs","LED / Displays","Consumables","Accessories","Networking","Furniture"].map(function(n){return{id:uid(),name:n,description:"",status:"Active",remarks:"",updatedBy:"System",updatedOn:nowStr()}}),
  audit:[],
@@ -457,7 +563,7 @@ function seedDB(){return{
 }}
 var DB;
 try{DB=JSON.parse(localStorage.getItem(LS))||seedDB()}catch(e){DB=seedDB()}
-if(!DB.users||!DB.users.length)DB=seedDB();
+if(!Array.isArray(DB.users))DB=seedDB();
 migrateSyncData();
 function save(){try{localStorage.setItem(LS,JSON.stringify(DB))}catch(e){toast("Storage full — export a backup")}
  if(typeof scheduleAutoSync==="function")scheduleAutoSync()}
@@ -493,28 +599,34 @@ function lowStockItems(){return L("stock").filter(function(s){var q=parseFloat(s
 
 
 /* ================= Auth ================= */
-var authTab="signin";
+var authTab="signin",setupAvailable=null,setupChecked=false;
+function checkSetupStatus(){
+ if(setupChecked||navigator.onLine===false)return;
+ setupChecked=true;
+ apiPost("setupStatus",{}).then(function(data){
+  setupAvailable=!data.hasUsers;
+  if(setupAvailable&&!DB.session){authTab="setup";renderAuth()}
+ }).catch(function(){setupChecked=false})}
 function renderAuth(){
  document.getElementById("app").style.display="none";
  var a=document.getElementById("auth");a.style.display="flex";
  var rolesOpts=["Storekeeper","Procurement Officer","Technician","Viewer"].map(function(r){return '<option'+(r==="Viewer"?" selected":"")+">"+r+"</option>"}).join("");
- a.innerHTML=
- '<div class="auth-left"><div class="logo-tile">NIIT</div><div class="eyebrow">NASTP Delta-3</div>'+
- '<h1>Inventory<br>Management System</h1>'+
- '<p>Securely manage assets, stock, procurement, distribution, maintenance, reports, and operational insights.</p>'+
- '<div class="auth-badges"><span><i>✓</i> Role-based access</span><span><i>✓</i> Administrator account approval</span><span><i>✓</i> Complete audit history</span></div></div>'+
- '<div class="auth-right"><div class="auth-card">'+
- '<div class="seg"><button class="'+(authTab==="signin"?"on":"")+'" onclick="authTab=\'signin\';renderAuth()">Sign in</button>'+
- '<button class="'+(authTab==="request"?"on":"")+'" onclick="authTab=\'request\';renderAuth()">Request account</button></div>'+
- '<div class="err" id="authErr"></div><div class="ok" id="authOk"></div>'+
- (authTab==="signin"?
-  '<div class="eyebrow">Secure Access</div><h2>Welcome back</h2><p class="sub">Enter the email address and password registered with this IMS.</p>'+
-  '<form onsubmit="return doSignIn(event)"><div class="fld"><label>Work email address *</label><input id="siEmail" type="email" required placeholder="name@example.com" autocomplete="username"></div>'+
-  '<div class="fld"><label>Password *</label><div class="pw-wrap"><input id="siPass" type="password" required autocomplete="current-password"><button type="button" onclick="togglePw(\'siPass\',this)">Show</button></div></div>'+
-  '<button class="btn primary block" type="submit">Sign in</button></form>'+
-  '<div class="roles-line"><b>Access roles</b><br>Administrator · Storekeeper · Procurement Officer · Technician · Viewer</div>'
- :
-  '<div class="eyebrow">Account Request</div><h2>Request access</h2><p class="sub">Submit your details for administrator approval. You can sign in after your account is approved.</p>'+
+ var seg='<div class="seg"><button class="'+(authTab==="signin"?"on":"")+'" onclick="authTab=\'signin\';renderAuth()">Sign in</button>'+
+  '<button class="'+(authTab==="request"?"on":"")+'" onclick="authTab=\'request\';renderAuth()">Request account</button>'+
+  (setupAvailable?'<button class="'+(authTab==="setup"?"on":"")+'" onclick="authTab=\'setup\';renderAuth()">Create Administrator</button>':"")+"</div>";
+ var body;
+ if(authTab==="setup"&&setupAvailable){
+  body='<div class="eyebrow">First-time setup</div><h2>Create Administrator</h2><p class="sub">No accounts exist yet. Create the first Administrator account for this IMS.</p>'+
+  '<form onsubmit="return doSetupAdmin(event)">'+
+  '<div class="fld"><label>Full name *</label><input id="suName" required></div>'+
+  '<div class="fld"><label>Work email address *</label><input id="suEmail" type="email" required placeholder="name@example.com"></div>'+
+  '<div class="form-grid"><div class="fld"><label>Department *</label><input id="suDept" required placeholder="e.g. IT"></div>'+
+  '<div class="fld"><label>Designation</label><input id="suDesig" placeholder="e.g. System Administrator"></div></div>'+
+  '<div class="fld"><label>Employee / service ID</label><input id="suEmp"></div>'+
+  '<div class="fld"><label>Create password *</label><div class="pw-wrap"><input id="suPass" type="password" required minlength="8" placeholder="At least 8 characters"><button type="button" onclick="togglePw(\'suPass\',this)">Show</button></div></div>'+
+  '<button class="btn primary block" type="submit">Create Administrator</button></form>';
+ }else if(authTab==="request"){
+  body='<div class="eyebrow">Account Request</div><h2>Request access</h2><p class="sub">Submit your details for administrator approval. You can sign in after your account is approved — no sync key needed.</p>'+
   '<form onsubmit="return doRequest(event)">'+
   '<div class="fld"><label>Full name *</label><input id="rqName" required></div>'+
   '<div class="fld"><label>Work email address *</label><input id="rqEmail" type="email" required placeholder="name@example.com"></div>'+
@@ -524,100 +636,179 @@ function renderAuth(){
   '<div class="fld"><label>Requested role *</label><select id="rqRole"><option disabled>Administrator (not available)</option>'+rolesOpts+'</select></div>'+
   '<div class="fld"><label>Create password *</label><div class="pw-wrap"><input id="rqPass" type="password" required minlength="8" placeholder="At least 8 characters"><button type="button" onclick="togglePw(\'rqPass\',this)">Show</button></div></div>'+
   '<div class="fld"><label>Reason for access *</label><textarea id="rqReason" required rows="3"></textarea></div>'+
-  '<button class="btn primary block" type="submit">Submit account request</button></form>')+
+  '<button class="btn primary block" type="submit">Submit account request</button></form>';
+ }else{
+  body='<div class="eyebrow">Secure Access</div><h2>Welcome back</h2><p class="sub">Enter the email address and password registered with this IMS.</p>'+
+  (DB.sync&&DB.sync.needsRelogin?'<p class="sub"><b>Security upgraded — sign in again online.</b> Your local data and waiting changes are safe and will sync after sign-in.</p>':"")+
+  '<form onsubmit="return doSignIn(event)"><div class="fld"><label>Work email address *</label><input id="siEmail" type="email" required placeholder="name@example.com" autocomplete="username"></div>'+
+  '<div class="fld"><label>Password *</label><div class="pw-wrap"><input id="siPass" type="password" required autocomplete="current-password"><button type="button" onclick="togglePw(\'siPass\',this)">Show</button></div></div>'+
+  '<button class="btn primary block" type="submit">Sign in</button></form>'+
+  '<div class="roles-line"><b>Access roles</b><br>Administrator · Storekeeper · Procurement Officer · Technician · Viewer</div>';
+ }
+ a.innerHTML=
+ '<div class="auth-left"><div class="logo-tile">NIIT</div><div class="eyebrow">NASTP Delta-3</div>'+
+ '<h1>Inventory<br>Management System</h1>'+
+ '<p>Securely manage assets, stock, procurement, distribution, maintenance, reports, and operational insights.</p>'+
+ '<div class="auth-badges"><span><i>✓</i> Role-based access</span><span><i>✓</i> Administrator account approval</span><span><i>✓</i> Complete audit history</span></div></div>'+
+ '<div class="auth-right"><div class="auth-card">'+seg+
+ '<div class="err" id="authErr"></div><div class="ok" id="authOk"></div>'+body+
  '</div></div>';
+ checkSetupStatus();
 }
 function togglePw(id,btn){var i=document.getElementById(id);i.type=i.type==="password"?"text":"password";btn.textContent=i.type==="password"?"Show":"Hide"}
 function authMsg(ok,msg){var e=document.getElementById(ok?"authOk":"authErr");e.textContent=msg;e.style.display="block"}
-function requestPost(action,payload){
+function apiPost(action,payload){
  if(navigator.onLine===false)return Promise.reject(new Error("Offline — no internet connection"));
- var body={requestKey:REQUEST_KEY,action:action};
+ var body={action:action};
  Object.keys(payload||{}).forEach(function(k){body[k]=payload[k]});
- return syncTransport(SYNC_URL_DEFAULT,JSON.stringify(body)).then(function(text){
+ var url=(DB.sync&&DB.sync.url)||SYNC_URL_DEFAULT;
+ return syncTransport(url,JSON.stringify(body)).then(function(text){
   var data;try{data=JSON.parse(text)}catch(e){throw new Error("Unexpected response from server — try again")}
-  if(!data||data.ok!==true){var err=new Error((data&&data.error)||"Request failed");err.server=true;throw err}
+  if(!data||data.ok!==true){var err=new Error((data&&data.error)||"Request failed");
+   err.server=true;err.authError=!!(data&&data.authError);throw err}
   return data})}
-function queueAccountRequest(rec){
- var payload={user:{id:rec.id,fullName:rec.fullName,email:rec.email,department:rec.department,
-  designation:rec.designation,employeeId:rec.employeeId,role:rec.role,passwordHash:rec.passHash,reason:rec.reason}};
+function queueAccountRequest(rec,payloadUser){
+ var payload={user:payloadUser};
  DB.pendingRequests=(DB.pendingRequests||[]).filter(function(q){return q.email!==rec.email.toLowerCase()});
  DB.pendingRequests.push({email:rec.email.toLowerCase(),payload:payload,queuedAt:isoNow()});
  return payload}
 function flushPendingRequests(){
  if(!DB.pendingRequests||!DB.pendingRequests.length||navigator.onLine===false)return Promise.resolve(false);
  var q=DB.pendingRequests[0];
- return requestPost("requestAccount",q.payload).then(function(){
+ return apiPost("requestAccount",q.payload).then(function(){
   DB.pendingRequests=DB.pendingRequests.filter(function(x){return x!==q});save();
   if(document.getElementById("authOk"))authMsg(true,"Request sent to administrator. You can sign in after approval.");
   return flushPendingRequests().then(function(){return true});
  }).catch(function(err){
-  if(err&&err.server){DB.pendingRequests=DB.pendingRequests.filter(function(x){return x!==q});save()}
+  if(err&&err.server&&!/Unknown action/.test(String(err.message||""))){
+   DB.pendingRequests=DB.pendingRequests.filter(function(x){return x!==q});save()}
   return false})}
 function finishSignIn(u,notice){
- DB.session=u.id;audit("Sign in","Auth",u.email,u.role+" signed in");save();enterApp();
+ DB.session=u.id;if(DB.sync)DB.sync.needsRelogin=false;
+ audit("Sign in","Auth",u.email,u.role+" signed in");save();enterApp();
  toast(notice||("Welcome back, "+u.fullName));return false}
+function applyServerLogin(data,password){
+ var su=data.user;
+ var rec=L("users").filter(function(x){return x.id===su.id||x.email.toLowerCase()===String(su.email).toLowerCase()})[0];
+ if(!rec){rec={id:su.id};DB.users.push(rec)}
+ rec.fullName=su.fullName;rec.email=su.email;rec.department=su.department||"";
+ rec.designation=su.designation||"";rec.employeeId=su.employeeId||"";
+ rec.role=su.role||"Viewer";rec.status="Active";
+ rec.permissions=su.permissions||JSON.parse(JSON.stringify(ROLE_PRESETS[rec.role]||ROLE_PRESETS.Viewer));
+ rec.deleted=false;if(!rec.createdAt)rec.createdAt=isoNow();
+ rec.updatedAt=isoNow();rec.updatedBy="Server (approved)";
+ rec.version=Number(su.version)||Number(rec.version)||1;
+ var s=syncCfg();
+ s.url=s.url||SYNC_URL_DEFAULT;s.token=data.syncToken||"";
+ s.tokenExpiresAt=data.tokenExpiresAt||"";s.legacyKey="";s.connected=!!s.token;
+ s.needsRelogin=false;
+ return setLocalVerifier(rec,password).then(function(){
+  save();finishSignIn(rec);
+  if(s.token)setTimeout(function(){syncNow(true)},600);
+  return rec})}
+function localSignIn(u,password){
+ return checkLocalPassword(u,password).then(function(ok){
+  if(!ok)return false;
+  if(u.status==="Pending"){authMsg(false,"Your account is pending administrator approval.");return true}
+  if(u.status!=="Active"){authMsg(false,"Your account is inactive. Contact the administrator.");return true}
+  finishSignIn(u,"Signed in on this device — sign in online to sync");
+  return true})}
 function doSignIn(ev){ev.preventDefault();
- var email=document.getElementById("siEmail").value.trim().toLowerCase(),pass=document.getElementById("siPass").value;
+ var email=document.getElementById("siEmail").value.trim().toLowerCase(),
+     pass=document.getElementById("siPass").value;
  var u=L("users").filter(function(x){return x.email.toLowerCase()===email})[0];
- if(u&&u.passHash===hash(pass)&&u.status==="Active")return finishSignIn(u);
- if(u&&u.passHash===hash(pass)&&u.status!=="Active"&&u.status!=="Pending"){
-  authMsg(false,"Your account is inactive. Contact the administrator.");return false}
  if(navigator.onLine===false){
-  if(u&&u.status==="Pending"&&u.passHash===hash(pass))
-   authMsg(false,"Your account is pending administrator approval.");
-  else authMsg(false,"Incorrect email or password. (Offline — approved accounts need internet for first sign-in on this phone.)");
+  localSignIn(u,pass).then(function(done){
+   if(!done)authMsg(false,"Incorrect email or password. (Offline — approved accounts need internet for first sign-in on this phone.)")});
   return false}
  authMsg(true,"Checking with administrator…");
- requestPost("verifyLogin",{email:email,passwordHash:hash(pass)}).then(function(data){
-  if(data.status==="Pending"){authMsg(false,"Your account is pending administrator approval.");return}
-  if(data.status==="Active"&&data.user){
-   var su=data.user;
-   var rec=L("users").filter(function(x){return x.id===su.id||x.email.toLowerCase()===email})[0];
-   if(!rec){rec={id:su.id};DB.users.push(rec)}
-   rec.fullName=su.fullName;rec.email=su.email;rec.department=su.department||"";
-   rec.designation=su.designation||"";rec.employeeId=su.employeeId||"";
-   rec.role=su.role||"Viewer";rec.status="Active";rec.passHash=hash(pass);
-   rec.permissions=JSON.parse(JSON.stringify(ROLE_PRESETS[rec.role]||ROLE_PRESETS.Viewer));
-   rec.deleted=false;if(!rec.createdAt)rec.createdAt=isoNow();
-   rec.updatedAt=isoNow();rec.updatedBy="Server (approved)";rec.version=(Number(rec.version)||1);
-   if(!syncCfg().url)syncCfg().url=SYNC_URL_DEFAULT;
-   var notice=syncCfg().key?null:"Approved ✓ Ask administrator for Sync Key to load data (Settings → Google Drive Sync).";
-   finishSignIn(rec,notice);return}
+ apiPost("loginSalt",{email:email}).then(function(saltData){
+  if(!saltData.exists)throw Object.assign(new Error("Incorrect email or password."),{server:true});
+  if(saltData.legacy){
+   return newPasswordProof(pass).then(function(np){
+    return apiPost("verifyLogin",{email:email,password:pass,
+     newPasswordSalt:np.passwordSalt,newPasswordIter:np.passwordIter,
+     newPasswordProof:np.passwordProof,deviceName:syncCfg().deviceName||"Android device"})})}
+  if(!saltData.salt)throw Object.assign(new Error("This account has no password yet. Ask the administrator to reset it."),{server:true});
+  return deriveProof(pass,saltData.salt,saltData.iter).then(function(proof){
+   return apiPost("verifyLogin",{email:email,passwordProof:proof,
+    deviceName:syncCfg().deviceName||"Android device"})});
+ }).then(function(data){
+  if(data.status==="Pending"){
+   if(u)setLocalVerifier(u,pass).then(function(){save()});
+   authMsg(false,"Your account is pending administrator approval.");return}
+  if(data.status==="Active"&&data.user){applyServerLogin(data,pass);return}
   authMsg(false,"Incorrect email or password.");
  }).catch(function(err){
-  if(u&&u.status==="Pending"&&u.passHash===hash(pass))
-   authMsg(false,"Your account is pending administrator approval.");
-  else if(err&&err.server)authMsg(false,"Incorrect email or password.");
-  else authMsg(false,"Could not reach server — check internet and try again. "+String(err&&err.message||err))});
+  var msg=String(err&&err.message||err);
+  if(/Unknown action/.test(msg)){
+   /* Server not upgraded yet: legacy local sign-in only, sync keeps the
+      old key path until the security upgrade is deployed. */
+   localSignIn(u,pass).then(function(done){
+    if(!done)authMsg(false,"Security upgrade pending on the server — sign in on a device that already has your account, or try again after the upgrade.")});
+   return}
+  if(err&&err.server){authMsg(false,msg);return}
+  localSignIn(u,pass).then(function(done){
+   if(!done)authMsg(false,"Could not reach server — check internet and try again. "+msg)});
+ });
+ return false}
+function doSetupAdmin(ev){ev.preventDefault();
+ var pass=document.getElementById("suPass").value;
+ var rec={id:uid(),fullName:document.getElementById("suName").value.trim(),
+  email:document.getElementById("suEmail").value.trim().toLowerCase(),
+  department:document.getElementById("suDept").value.trim(),
+  designation:document.getElementById("suDesig").value.trim(),
+  employeeId:document.getElementById("suEmp").value.trim()};
+ authMsg(true,"Creating Administrator…");
+ newPasswordProof(pass).then(function(np){
+  return apiPost("setupAdmin",{user:{id:rec.id,fullName:rec.fullName,email:rec.email,
+   department:rec.department,designation:rec.designation,employeeId:rec.employeeId,
+   passwordSalt:np.passwordSalt,passwordIter:np.passwordIter,passwordProof:np.passwordProof},
+   deviceName:syncCfg().deviceName||"Android device"});
+ }).then(function(data){
+  setupAvailable=false;applyServerLogin(data,pass);
+ }).catch(function(err){authMsg(false,String(err&&err.message||err))});
  return false}
 function doRequest(ev){ev.preventDefault();
  var email=document.getElementById("rqEmail").value.trim();
  if(L("users").some(function(x){return x.email.toLowerCase()===email.toLowerCase()})){
   authMsg(false,"An account with this email already exists on this phone. Try signing in.");return false}
  var role=document.getElementById("rqRole").value;
+ var pass=document.getElementById("rqPass").value;
  var rec={id:uid(),fullName:document.getElementById("rqName").value.trim(),email:email,
   department:document.getElementById("rqDept").value.trim(),designation:document.getElementById("rqDesig").value.trim(),
   employeeId:document.getElementById("rqEmp").value.trim(),role:role,status:"Pending",
-  passHash:hash(document.getElementById("rqPass").value),reason:document.getElementById("rqReason").value.trim(),
+  reason:document.getElementById("rqReason").value.trim(),
   permissions:JSON.parse(JSON.stringify(ROLE_PRESETS[role]||ROLE_PRESETS.Viewer)),
   createdAt:nowStr(),updatedBy:"Self (request)",updatedOn:nowStr()};
- DB.users.push(rec);stampNewRecord(rec);
- var payload=queueAccountRequest(rec);
- audit("Account request","Auth",email,role+" requested");save();
  authMsg(true,"Sending request to administrator…");
- requestPost("requestAccount",payload).then(function(){
+ newPasswordProof(pass).then(function(np){
+  var payloadUser={id:rec.id,fullName:rec.fullName,email:rec.email,department:rec.department,
+   designation:rec.designation,employeeId:rec.employeeId,role:rec.role,reason:rec.reason,
+   passwordSalt:np.passwordSalt,passwordIter:np.passwordIter,passwordProof:np.passwordProof};
+  return setLocalVerifier(rec,pass).then(function(){
+   DB.users.push(rec);stampNewRecord(rec);
+   var payload=queueAccountRequest(rec,payloadUser);
+   audit("Account request","Auth",email,role+" requested");save();
+   return apiPost("requestAccount",payload);
+  });
+ }).then(function(){
   DB.pendingRequests=DB.pendingRequests.filter(function(q){return q.email!==email.toLowerCase()});save();
   authTab="signin";renderAuth();
   authMsg(true,"Request sent to administrator. You can sign in after approval.");
  }).catch(function(err){
-  if(err&&err.server){
+  if(err&&err.server&&!/Unknown action/.test(String(err.message||""))){
    DB.pendingRequests=DB.pendingRequests.filter(function(q){return q.email!==email.toLowerCase()});save();
    authTab="signin";renderAuth();authMsg(false,String(err.message||err));
   }else{
    authTab="signin";renderAuth();
    authMsg(false,"Request saved on this phone but not sent yet — check internet; it will send automatically when you reopen the app online. ("+String(err&&err.message||err)+")")}});
  return false}
-function signOut(){var u=me();if(u)audit("Sign out","Auth",u.email,"");DB.session=null;screenHistory=[];returnTo=null;save();
+function signOut(){var u=me();if(u)audit("Sign out","Auth",u.email,"");
+ var s=syncCfg();
+ if(s.token&&navigator.onLine!==false)apiPost("revokeSync",{syncToken:s.token}).catch(function(){});
+ s.token="";s.tokenExpiresAt="";s.connected=false;
+ DB.session=null;screenHistory=[];returnTo=null;save();
  document.getElementById("avatarMenu").style.display="none";renderAuth()}
 /* ================= Shell ================= */
 var screen="overview",assetTab="pcs",settingsTab="profile",screenHistory=[],returnTo=null;
@@ -633,7 +824,7 @@ var SCREEN_META={overview:["Operations Overview","Overview","Live inventory posi
  reports:["Reports","Reports","Filter, preview and export inventory reports."],
  settings:["Settings","Settings","Configure NIIT, NASTP Delta-3, access roles, reference data and backups."]};
 function enterApp(){screenHistory=[];returnTo=null;document.getElementById("auth").style.display="none";document.getElementById("app").style.display="block";renderShell();go("overview");updateSyncPill();
- if(syncConfigured()&&(syncCfg().auto||(me()&&me().role==="Administrator")))setTimeout(function(){syncNow(true)},800)}
+ if((syncCfg().token||syncCfg().legacyKey)&&(syncCfg().auto||(me()&&me().role==="Administrator")))setTimeout(function(){syncNow(true)},800)}
 function renderShell(){var u=me();if(!u)return;
  document.getElementById("sidebar").innerHTML=
   '<div class="brand"><div class="logo-tile">NIIT</div><div><b>NIIT, NASTP Delta-3</b><small>Inventory Management</small></div></div>'+
@@ -662,9 +853,30 @@ function changePassword(){document.getElementById("avatarMenu").style.display="n
  '<div class="fld"><label>Confirm new password *</label><input id="cpNew2" type="password" required></div>'+
  '<div class="modal-foot"><button type="button" class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn primary">Save password</button></div></form>')}
 function savePassword(ev){ev.preventDefault();var u=me();
- if(u.passHash!==hash(document.getElementById("cpOld").value)){toast("Current password is incorrect");return false}
- if(document.getElementById("cpNew").value!==document.getElementById("cpNew2").value){toast("New passwords do not match");return false}
- u.passHash=hash(document.getElementById("cpNew").value);touchRecord(u);audit("Change password","Auth",u.email,"");save();closeModal();toast("Password changed");return false}
+ var oldPass=document.getElementById("cpOld").value,
+     newPass=document.getElementById("cpNew").value;
+ if(newPass!==document.getElementById("cpNew2").value){toast("New passwords do not match");return false}
+ if(navigator.onLine===false||!syncCfg().token){
+  toast("Password change needs internet — sign in online first, then try again");return false}
+ toast("Changing password…");
+ apiPost("loginSalt",{email:u.email}).then(function(saltData){
+  if(!saltData.salt)throw new Error("Sign in online again, then change your password");
+  return deriveProof(oldPass,saltData.salt,saltData.iter);
+ }).then(function(currentProof){
+  return newPasswordProof(newPass).then(function(np){
+   return apiPost("changePassword",{syncToken:syncCfg().token,
+    currentPasswordProof:currentProof,newPasswordSalt:np.passwordSalt,
+    newPasswordIter:np.passwordIter,newPasswordProof:np.passwordProof,
+    deviceName:syncCfg().deviceName||"Android device"})});
+ }).then(function(data){
+  syncCfg().token=data.syncToken||syncCfg().token;
+  syncCfg().tokenExpiresAt=data.tokenExpiresAt||"";
+  return setLocalVerifier(u,newPass);
+ }).then(function(){
+  audit("Change password","Auth",u.email,"");save();closeModal();
+  toast("Password changed — other devices must sign in again");
+ }).catch(function(err){toast(String(err&&err.message||err))});
+ return false}
 function goNav(s){returnTo=null;go(s)}
 function goFromOverview(s,tab){returnTo="overview";if(tab)assetTab=tab;go(s,false,true)}
 function backToOverview(){returnTo=null;closeModal();while(screenHistory.length&&screenHistory[screenHistory.length-1]==="overview")screenHistory.pop();go("overview",true)}
@@ -807,13 +1019,13 @@ function insightApproveUser(id){var u=L("users").filter(function(x){return x.id=
  if(!confirm("Approve account for "+u.fullName+" ("+u.email+") as "+u.role+"?"))return;
  u.status="Active";
  if(!u.permissions)u.permissions=JSON.parse(JSON.stringify(ROLE_PRESETS[u.role]||ROLE_PRESETS.Viewer));
- touchRecord(u);audit("Approve account","Settings",u.email,"Role: "+u.role);
+ touchRecord(u);audit("Approve account","Settings",u.email,"Role: "+u.role);if(syncCfg().token||syncCfg().legacyKey)syncNow(true);
  save();toast("Account approved: "+u.fullName);go("overview",true);openInsight("pending")}
 function insightRejectUser(id){var u=L("users").filter(function(x){return x.id===id})[0];
  if(!me()||me().role!=="Administrator"||!can("settings","edit")){toast("Only an Administrator can reject account requests");return}
  if(!u||u.status!=="Pending")return;
  if(!confirm("Reject account request from "+u.fullName+" ("+u.email+")? The account will be set Inactive and cannot sign in."))return;
- u.status="Inactive";touchRecord(u);audit("Reject account","Settings",u.email,"Role requested: "+u.role);
+ u.status="Inactive";touchRecord(u);audit("Reject account","Settings",u.email,"Role requested: "+u.role);if(syncCfg().token||syncCfg().legacyKey)syncNow(true);
  save();toast("Account request rejected: "+u.fullName);go("overview",true);openInsight("pending")}
 function warrantyInsightItems(){var days=DB.alerts.warrantyDays||30,lim=new Date(Date.now()+days*864e5),out=[];
  [["pcs","PC"],["leds","LCD"]].forEach(function(p){L(p[0]).forEach(function(a){
@@ -1156,7 +1368,9 @@ function doImport(key,mode,text){maybeSnapshotBefore("import");var cfg=REG[key],
   var ex=DB[cfg.coll].filter(function(r){return !r.deleted&&String(r[cfg.key]||"").toLowerCase()===data[cfg.key].toLowerCase()})[0];
   if(mode==="add"){if(ex){skipped++;return}
    stampNewRecord(data);
-   if(key==="users"){data.role=data.role||"Viewer";data.status=data.status||"Active";data.passHash=hash("changeme123");
+   if(key==="users"){data.role=data.role||"Viewer";data.status=data.status||"Pending";
+    delete data.passHash;data.permissions=JSON.parse(JSON.stringify(ROLE_PRESETS[data.role]||ROLE_PRESETS.Viewer));
+    data.reason=data.reason||"Imported — administrator must reset password before sign-in";
     data.permissions=JSON.parse(JSON.stringify(ROLE_PRESETS[data.role]||ROLE_PRESETS.Viewer))}
    DB[cfg.coll].push(data);added++}
   else{if(!ex){skipped++;return}
@@ -1617,7 +1831,9 @@ function settingsBackup(){
   counts.map(function(c){return c[0]+": <b>"+c[1]+"</b>"}).join(" · ")+"</div></div>"+
  '<div style="display:flex;gap:11px;flex-wrap:wrap"><button class="btn primary" onclick="exportBackup()">⬇ Export backup (JSON)</button>'+
  (can("settings","edit")?'<button class="btn" onclick="pickRestore()">⬆ Restore from backup</button>':"")+"</div></div>"}
-function exportBackup(){var copy=JSON.parse(JSON.stringify(DB));copy.session=null;if(copy.sync)delete copy.sync.key;
+function exportBackup(){var copy=JSON.parse(JSON.stringify(DB));copy.session=null;
+ if(copy.sync){delete copy.sync.token;delete copy.sync.legacyKey;delete copy.sync.key}
+ copy.users=(copy.users||[]).map(stripUserSecrets);copy.pendingRequests=[];
  saveFile("NIIT-IMS-backup-"+today()+".json",JSON.stringify(copy,null,2));
  DB.lastBackup=nowStr();audit("Backup","Settings","Export","Full JSON backup");save();
  if(screen==="settings")go("settings")}
@@ -1627,7 +1843,10 @@ function pickRestore(){var inp=document.getElementById("hiddenFile");inp.accept=
     if(!data.users||!data.pcs)throw new Error("bad");
     if(!confirm("Restore this backup? ALL current data will be replaced."))return;
     var sess=DB.session,keepSync=DB.sync;DB=data;DB.session=sess;migrateSyncData();
-    if(keepSync&&(keepSync.url||keepSync.key))DB.sync=keepSync;
+    if(keepSync&&(keepSync.token||keepSync.legacyKey))DB.sync=keepSync;
+    if(DB.sync){delete DB.sync.key}
+    DB.users=(DB.users||[]).map(function(u){var o=JSON.parse(JSON.stringify(u));
+     ["passSalt","passIter","syncTokens"].forEach(function(k){delete o[k]});return o});
     if(DB.sync)DB.sync.dirty=true;
     if(!me()){var admin=L("users").filter(function(u){return u.role==="Administrator"})[0];DB.session=admin?admin.id:null}
     audit("Restore","Settings","Import","Backup restored");save();renderShell();go("overview");toast("Backup restored");
@@ -1699,19 +1918,34 @@ function saveUser(ev,id){ev.preventDefault();
  if(L("users").some(function(x){return x.id!==id&&x.email.toLowerCase()===email.toLowerCase()})){toast("Email already in use");return false}
  var role=document.getElementById("uf_role").value,permsObj=readPermMatrix();
  if(role!=="Custom"&&ROLE_PRESETS[role]&&JSON.stringify(permsObj)!==JSON.stringify(ROLE_PRESETS[role]))role="Custom";
+ var status=document.getElementById("uf_status").value;
+ if(id&&id===DB.session&&(role!=="Administrator"||status!=="Active")){
+  toast("You cannot demote or deactivate your own Administrator account");return false}
  var data={fullName:document.getElementById("uf_name").value.trim(),email:email,
   department:document.getElementById("uf_dept").value.trim(),designation:document.getElementById("uf_desig").value.trim(),
   employeeId:document.getElementById("uf_emp").value.trim(),role:role,
-  status:document.getElementById("uf_status").value,permissions:permsObj,
+  status:status,permissions:permsObj,
   updatedBy:me().fullName,updatedOn:nowStr()};
+ function done(msg){
+  save();closeModal();toast(msg);renderShell();
+  document.querySelectorAll("#nav button").forEach(function(b){b.classList.toggle("on",b.dataset.nav===screen)});
+  refreshReg("users");
+  if(syncCfg().token||syncCfg().legacyKey)syncNow(true);
+  return false}
  if(id){var u=L("users").filter(function(x){return x.id===id})[0];var wasPending=u.status==="Pending";
   Object.assign(u,data);touchRecord(u);
-  audit(wasPending&&data.status==="Active"?"Approve account":"Update","Settings",email,"Role: "+role)}
- else{data.passHash=hash(document.getElementById("uf_pass").value);data.reason="";stampNewRecord(data);
-  DB.users.push(data);audit("Create","Settings",email,"User added, role: "+role)}
- save();closeModal();toast("User saved");renderShell();
- document.querySelectorAll("#nav button").forEach(function(b){b.classList.toggle("on",b.dataset.nav===screen)});
- refreshReg("users");return false}
+  audit(wasPending&&data.status==="Active"?"Approve account":"Update","Settings",email,"Role: "+role);
+  return done("User saved")}
+ var tempPass=document.getElementById("uf_pass").value;
+ toast("Creating user…");
+ newPasswordProof(tempPass).then(function(np){
+  data.reason="";stampNewRecord(data);DB.users.push(data);
+  pendingUserSecrets[data.id]={newPasswordSalt:np.passwordSalt,
+   newPasswordIter:np.passwordIter,newPasswordProof:np.passwordProof};
+  audit("Create","Settings",email,"User added, role: "+role);
+  done(syncCfg().token?"User saved — password sets on sync":"User saved — sign in online and Sync Now to set the password");
+ }).catch(function(err){toast(String(err&&err.message||err))});
+ return false}
 function resetUserPassword(id){var u=L("users").filter(function(x){return x.id===id})[0];if(!u)return;
  openModal("Reset password",u.fullName+" · "+u.email,
  '<form onsubmit="return saveResetPassword(event,\''+id+'\')">'+
@@ -1721,23 +1955,34 @@ function resetUserPassword(id){var u=L("users").filter(function(x){return x.id==
 function saveResetPassword(ev,id){ev.preventDefault();
  if(document.getElementById("rp_new").value!==document.getElementById("rp_new2").value){toast("Passwords do not match");return false}
  var u=L("users").filter(function(x){return x.id===id})[0];
- u.passHash=hash(document.getElementById("rp_new").value);touchRecord(u);
- audit("Reset password","Settings",u.email,"");save();closeModal();toast("Password reset for "+u.fullName);return false}
-/* ================= Google Drive Sync =================
-   Master: ONE Drive folder "NIIT IMS Data" via user-deployed Apps Script
-   Web App (Drive master + Sheets mirror + backup snapshots).
-   Protocol: ~/workspace/niit-ims/DRIVE-SYNC-PROTOCOL.md */
-var APPS_SCRIPT_CODE = "/**\n * NIIT IMS \u2014 Google Drive Sync Bridge (Apps Script)\n * Master data lives in ONE Drive folder: \"NIIT IMS Data\"\n * Sheets mirror: \"NIIT IMS Mirror\" spreadsheet in the same folder.\n * Backups: backup/ snapshots inside the folder.\n *\n * SETUP: change SYNC_KEY below to your own secret, deploy as Web App\n * (Execute as: Me, Who has access: Anyone), paste the Web App URL + key\n * into NIIT IMS Settings > Google Drive Sync on each device.\n * REQUEST_KEY: limited key built into the app so a newly installed phone\n * can send an account request / check approval before sync is set up.\n * In the DEPLOYED script only, replace PASTE_REQUEST_KEY with the value\n * matching the app build. Never commit the real value to a public repo.\n * The request key cannot pull/push/snapshot data.\n */\nvar SYNC_KEY = 'CHANGE-THIS-KEY';\nvar REQUEST_KEY = 'PASTE_REQUEST_KEY';\nvar FOLDER_NAME = 'NIIT IMS Data';\nvar FOLDER_ID = ''; // Optional: paste your existing Drive folder ID (from its link .../folders/THIS_ID) to use that exact folder as master. Leave '' to auto-create/find by name.\nvar MODULES = ['pcs','leds','stock','procurement','distribution','maintenance',\n               'locations','categories','suppliers','users','audit'];\nvar HEADERS = {\n  pcs: ['Availability','Reg No','PC Make','PC Model','Processor','Core','Generation','Speed','PC Vendor','Operating system','RAM Type','RAM Capacity','HDD 1 Make','HDD 1 Model','HDD 1 Type','HDD 1 Serial No','HDD 1 Capacity','HDD 2 Make','HDD 2 Model','HDD 2 Type','HDD 2 Serial No','HDD 2 Capacity','Remarks'],\n  leds: ['Availability',\"LED's Reg No\",'Make','Model','Serial No','LCD Vendor','Remarks'],\n  stock: ['SKU','Item Name','Category','Unit','Quantity','Reorder Level','Location','Supplier','Unit Cost','Status'],\n  procurement: ['Request No','Item / Description','Category','Quantity','Estimated Cost','Supplier','Department','Requested By','Request Date','Required Date','Status'],\n  distribution: ['PC Reg No','LCD Reg No','Issued To','Type','Location','Desk No','Issue Date','Return Date','Status'],\n  maintenance: ['Asset Reg No','Asset Type','Issue / Fault','Priority','Status','Reported By','Technician','Reported Date','Cost'],\n  locations: ['Room / Location','Building','Floor','Capacity','In-charge'],\n  categories: ['Name','Description','Status'],\n  suppliers: ['Supplier','Contact Person','Email','Phone','City','Status'],\n  users: ['Name','Email','Department','Role','Status'],\n  audit: ['Date/Time','User','Action','Module','Record','Details']\n};\nvar FIELDS = {\n  pcs: ['__avail','regNo','brand','model','processor','core','generation','speed','pcVendor','os','ramType','ram','hddMake','hddModel','hddType','hddSerialNo','storage','hdd2Make','hdd2Model','hdd2Type','hdd2SerialNo','hdd2Capacity','remarks'],\n  leds: ['__avail','regNo','brand','model','serialNo','lcdVendor','remarks'],\n  stock: ['sku','itemName','category','unit','quantity','reorderLevel','location','supplier','unitCost','status'],\n  procurement: ['requestNo','item','category','quantity','estimatedCost','supplier','department','requestedBy','requestDate','requiredDate','status'],\n  distribution: ['pcReg','lcdReg','issuedTo','type','location','deskNo','issueDate','returnDate','status'],\n  maintenance: ['assetReg','assetType','issue','priority','status','reportedBy','technician','reportedDate','cost'],\n  locations: ['name','building','floor','capacity','inCharge'],\n  categories: ['name','description','status'],\n  suppliers: ['name','contactPerson','email','phone','city','status'],\n  users: ['fullName','email','department','role','status'],\n  audit: ['time','user','action','module','record','details']\n};\n\nfunction doGet(e) {\n  return json_({ ok: true, service: 'NIIT IMS Drive Sync', time: new Date().toISOString() });\n}\n\nfunction doPost(e) {\n  var lock = LockService.getScriptLock();\n  lock.waitLock(30000);\n  try {\n    var req = JSON.parse(e.postData.contents || '{}');\n    if (req.action === 'requestAccount' || req.action === 'verifyLogin') {\n      if (!REQUEST_KEY || REQUEST_KEY === 'PASTE_REQUEST_KEY' ||\n          !req.requestKey || req.requestKey !== REQUEST_KEY) {\n        return json_({ ok: false, error: 'Account requests are not configured on the server' });\n      }\n      var reqFolder = getFolder_();\n      return json_(req.action === 'requestAccount'\n        ? requestAccount_(reqFolder, req) : verifyLogin_(reqFolder, req));\n    }\n    if (!req.key || req.key !== SYNC_KEY) return json_({ ok: false, error: 'Invalid sync key' });\n    var folder = getFolder_();\n    if (req.action === 'ping') {\n      var sheet = getMirror_(folder);\n      return json_({ ok: true, folderName: folder.getName(), folderId: folder.getId(),\n                     folderUrl: folder.getUrl(), sheetUrl: sheet.getUrl(),\n                     serverTime: new Date().toISOString() });\n    }\n    if (req.action === 'pull') {\n      return json_({ ok: true, modules: visibleModules_(folder, req), settings: readSettings_(folder),\n                     serverTime: new Date().toISOString() });\n    }\n    if (req.action === 'push') {\n      var conflicts = [];\n      var incoming = req.modules || {};\n      MODULES.forEach(function (m) {\n        if (!incoming[m]) return;\n        if (m === 'users' && req.userRole !== 'Administrator') return;\n        var master = readModule_(folder, m);\n        var merged = merge_(master, incoming[m], m, conflicts);\n        writeModule_(folder, m, merged);\n      });\n      if (req.settings) {\n        var cur = readSettings_(folder);\n        if (!cur || String(req.settings.updatedAt || '') >= String(cur.updatedAt || '')) {\n          writeSettings_(folder, req.settings);\n        }\n      }\n      updateMirror_(folder);\n      return json_({ ok: true, modules: visibleModules_(folder, req), settings: readSettings_(folder),\n                     conflicts: conflicts, serverTime: new Date().toISOString() });\n    }\n    if (req.action === 'snapshot') {\n      var path = snapshot_(folder);\n      return json_({ ok: true, path: path, serverTime: new Date().toISOString() });\n    }\n    return json_({ ok: false, error: 'Unknown action: ' + req.action });\n  } catch (err) {\n    return json_({ ok: false, error: String(err && err.message || err) });\n  } finally {\n    lock.releaseLock();\n  }\n}\n\n\n/* ===== Limited account-request actions (REQUEST_KEY only) =====\n   A new phone can request access and later check approval. These actions\n   never return register data; requestAccount returns ok only and\n   verifyLogin returns only that user's own profile (no password hash). */\nfunction cleanStr_(v, max) {\n  return String(v == null ? '' : v).trim().slice(0, max || 200);\n}\nfunction requestAccount_(folder, req) {\n  var u = req.user || {};\n  var fullName = cleanStr_(u.fullName, 120);\n  var email = cleanStr_(u.email, 160).toLowerCase();\n  var department = cleanStr_(u.department, 120);\n  var passwordHash = cleanStr_(u.passwordHash || u.passHash, 200);\n  if (!fullName || !department || !passwordHash ||\n      !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {\n    return { ok: false, error: 'Please complete name, valid email, department and password' };\n  }\n  var allowedRoles = ['Storekeeper', 'Procurement Officer', 'Technician', 'Viewer'];\n  var role = allowedRoles.indexOf(u.role) >= 0 ? u.role : 'Viewer'; // Administrator never via request\n  var users = readModule_(folder, 'users');\n  var duplicate = users.some(function (x) {\n    return x && !x.deleted && String(x.email || '').toLowerCase() === email;\n  });\n  if (duplicate) {\n    return { ok: false, error: 'An account with this email already exists or is pending approval. Try signing in.' };\n  }\n  var pending = users.filter(function (x) { return x && !x.deleted && x.status === 'Pending'; }).length;\n  if (pending >= 50) {\n    return { ok: false, error: 'Too many pending account requests. Contact the administrator.' };\n  }\n  var id = cleanStr_(u.id, 80);\n  if (!id || users.some(function (x) { return x && x.id === id; })) id = 'usr-' + Utilities.getUuid();\n  var now = new Date().toISOString();\n  users.push({\n    id: id, fullName: fullName, email: email, department: department,\n    designation: cleanStr_(u.designation, 120),\n    employeeId: cleanStr_(u.employeeId, 80), role: role, status: 'Pending',\n    passHash: passwordHash, reason: cleanStr_(u.reason, 1000),\n    createdAt: now, createdBy: 'Self (request)', updatedAt: now,\n    updatedBy: 'Self (request)', updatedOn: now, version: 1, deleted: false\n  });\n  writeModule_(folder, 'users', users);\n  updateMirrorModule_(folder, 'users');\n  return { ok: true };\n}\nfunction verifyLogin_(folder, req) {\n  var email = cleanStr_(req.email, 160).toLowerCase();\n  var passwordHash = cleanStr_(req.passwordHash || req.passHash, 200);\n  var generic = { ok: false, error: 'Incorrect email or password' };\n  if (!email || !passwordHash) return generic;\n  var user = readModule_(folder, 'users').filter(function (x) {\n    return x && !x.deleted && String(x.email || '').toLowerCase() === email;\n  })[0];\n  if (!user || String(user.passHash || '') !== passwordHash) return generic;\n  if (user.status === 'Pending') return { ok: true, status: 'Pending' };\n  if (user.status !== 'Active') return generic;\n  return { ok: true, status: 'Active', user: {\n    id: user.id, fullName: user.fullName || '', email: user.email || email,\n    department: user.department || '', designation: user.designation || '',\n    employeeId: user.employeeId || '', role: user.role || 'Viewer', status: 'Active'\n  } };\n}\n\n/** Daily backup trigger target: run setupDailyBackup() once in the editor. */\nfunction dailyBackup() { snapshot_(getFolder_()); }\nfunction setupDailyBackup() {\n  ScriptApp.getProjectTriggers().forEach(function (t) {\n    if (t.getHandlerFunction() === 'dailyBackup') ScriptApp.deleteTrigger(t);\n  });\n  ScriptApp.newTrigger('dailyBackup').timeBased().everyDays(1).atHour(2).create();\n}\n\nfunction merge_(master, incoming, module, conflicts) {\n  var byId = {};\n  master.forEach(function (r) { if (r && r.id) byId[r.id] = r; });\n  incoming.forEach(function (r) {\n    if (!r || !r.id) return;\n    var cur = byId[r.id];\n    if (!cur) { byId[r.id] = r; return; }\n    var a = String(cur.updatedAt || ''), b = String(r.updatedAt || '');\n    if (b > a || (b === a && Number(r.version || 0) > Number(cur.version || 0))) {\n      if (JSON.stringify(cur) !== JSON.stringify(r) && a && b && a !== b) {\n        conflicts.push({ module: module, id: r.id, keptUpdatedAt: b, droppedUpdatedAt: a });\n      }\n      byId[r.id] = r;\n    } else if (a > b && JSON.stringify(cur) !== JSON.stringify(r)) {\n      conflicts.push({ module: module, id: r.id, keptUpdatedAt: a, droppedUpdatedAt: b });\n    }\n  });\n  return Object.keys(byId).map(function (k) { return byId[k]; });\n}\n\nfunction getFolder_() {\n  var folder;\n  if (FOLDER_ID) {\n    folder = DriveApp.getFolderById(FOLDER_ID);\n  } else {\n    var it = DriveApp.getFoldersByName(FOLDER_NAME);\n    folder = it.hasNext() ? it.next() : DriveApp.createFolder(FOLDER_NAME);\n  }\n  ensureSub_(folder, 'data'); ensureSub_(folder, 'backup'); ensureSub_(folder, 'exports');\n  return folder;\n}\nfunction ensureSub_(folder, name) {\n  var it = folder.getFoldersByName(name);\n  return it.hasNext() ? it.next() : folder.createFolder(name);\n}\nfunction dataFolder_(folder) { return ensureSub_(folder, 'data'); }\n\nfunction readModule_(folder, m) {\n  var it = dataFolder_(folder).getFilesByName(m + '.json');\n  if (!it.hasNext()) return [];\n  try { return JSON.parse(it.next().getBlob().getDataAsString() || '[]'); } catch (e) { return []; }\n}\nfunction writeModule_(folder, m, records) {\n  var df = dataFolder_(folder);\n  var it = df.getFilesByName(m + '.json');\n  var text = JSON.stringify(records);\n  if (it.hasNext()) it.next().setContent(text); else df.createFile(m + '.json', text, 'application/json');\n}\n// User accounts carry password hashes: only an Administrator sync may\n// receive or write the users module. Other roles sync registers only.\nfunction visibleModules_(folder, req) {\n  var out = readAll_(folder);\n  if (!req || req.userRole !== 'Administrator') delete out.users;\n  return out;\n}\nfunction readAll_(folder) {\n  var out = {};\n  MODULES.forEach(function (m) { out[m] = readModule_(folder, m); });\n  return out;\n}\nfunction readSettings_(folder) {\n  var it = dataFolder_(folder).getFilesByName('settings.json');\n  if (!it.hasNext()) return null;\n  try { return JSON.parse(it.next().getBlob().getDataAsString() || 'null'); } catch (e) { return null; }\n}\nfunction writeSettings_(folder, settings) {\n  var df = dataFolder_(folder);\n  var it = df.getFilesByName('settings.json');\n  var text = JSON.stringify(settings);\n  if (it.hasNext()) it.next().setContent(text); else df.createFile('settings.json', text, 'application/json');\n}\n\nfunction getMirror_(folder) {\n  var it = folder.getFilesByName('NIIT IMS Mirror');\n  if (it.hasNext()) return SpreadsheetApp.open(it.next());\n  var ss = SpreadsheetApp.create('NIIT IMS Mirror');\n  DriveApp.getFileById(ss.getId()).moveTo(folder);\n  return ss;\n}\nfunction updateMirrorModule_(folder, m) {\n  var ss = getMirror_(folder);\n  var name = m.charAt(0).toUpperCase() + m.slice(1);\n  var sh = ss.getSheetByName(name) || ss.insertSheet(name);\n  var records = readModule_(folder, m).filter(function (r) { return !r.deleted; });\n  var rows = [HEADERS[m]];\n  records.forEach(function (r) {\n    rows.push(FIELDS[m].map(function (f) { return r[f] == null ? '' : String(r[f]); }));\n  });\n  sh.clearContents();\n  sh.getRange(1, 1, rows.length, HEADERS[m].length).setValues(rows);\n  sh.setFrozenRows(1);\n  return ss;\n}\nfunction updateMirror_(folder) {\n  var ss = null;\n  MODULES.forEach(function (m) { ss = updateMirrorModule_(folder, m); });\n  var first = ss.getSheets()[0];\n  if (first && first.getName() === 'Sheet1' && ss.getSheets().length > 1) ss.deleteSheet(first);\n}\n\nfunction snapshot_(folder) {\n  var stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd-HHmm');\n  var dest = ensureSub_(ensureSub_(folder, 'backup'), stamp);\n  var files = dataFolder_(folder).getFiles();\n  while (files.hasNext()) { var f = files.next(); f.makeCopy(f.getName(), dest); }\n  return 'backup/' + stamp;\n}\n\nfunction json_(obj) {\n  return ContentService.createTextOutput(JSON.stringify(obj))\n    .setMimeType(ContentService.MimeType.JSON);\n}\n";
+ var newPass=document.getElementById("rp_new").value;
+ toast("Resetting password…");
+ newPasswordProof(newPass).then(function(np){
+  pendingUserSecrets[u.id]={newPasswordSalt:np.passwordSalt,
+   newPasswordIter:np.passwordIter,newPasswordProof:np.passwordProof};
+  touchRecord(u);audit("Reset password","Settings",u.email,"");save();closeModal();
+  toast(syncCfg().token?("Password reset for "+u.fullName+" — applies on sync")
+   :"Password reset saved — sign in online and Sync Now to apply it");
+  if(syncCfg().token||syncCfg().legacyKey)syncNow(true);
+ }).catch(function(err){toast(String(err&&err.message||err))});
+ return false}
+/* ================= Google Drive Sync (Protocol V2) =================
+   Master: ONE Drive folder "NIIT IMS Data" via Apps Script Web App.
+   Per-device token auth; no shared key. Protocol: DRIVE-SYNC-PROTOCOL.md */
+var APPS_SCRIPT_CODE = "/**\n * NIIT IMS \u2014 Google Drive Sync Bridge (Apps Script) \u2014 Protocol V2\n * Master data lives in ONE Drive folder: \"NIIT IMS Data\"\n * Sheets mirror: \"NIIT IMS Mirror\" spreadsheet in the same folder.\n * Backups: backup/ snapshots inside the folder.\n *\n * SECURITY MODEL (V2):\n * - No shared Sync Key and no request key. Nothing secret is built into\n *   the app or shared between users.\n * - Passwords never reach the server as a reusable hash. The client\n *   derives a PBKDF2-HMAC-SHA256 proof (210000 iterations, per-user salt)\n *   and the server stores only SHA256('niit-v2$' + proof).\n * - Sign-in returns a random per-device sync token (90-day expiry).\n *   Only SHA256(token) is stored in the master. Every ping/pull/push/\n *   snapshot derives the user, role and permissions from that token \u2014\n *   client-sent role/key fields are ignored.\n * - Users/audit modules are Administrator-only and password/token\n *   fields are stripped from every response.\n *\n * SETUP: optionally set FOLDER_ID to an existing Drive folder ID (from\n * its link .../folders/THIS_ID) in the DEPLOYED script only, deploy as\n * Web App (Execute as: Me, Who has access: Anyone). Devices sign in\n * with their approved account \u2014 no key to paste or share.\n */\nvar FOLDER_NAME = 'NIIT IMS Data';\nvar FOLDER_ID = ''; // Optional: existing Drive folder ID; '' = auto-create/find by name.\nvar MODULES = ['pcs','leds','stock','procurement','distribution','maintenance',\n               'locations','categories','suppliers','users','audit'];\nvar REGISTER_MODULES = ['pcs','leds','stock','procurement','distribution','maintenance',\n                        'locations','categories','suppliers'];\nvar HEADERS = {\n  pcs: ['Availability','Reg No','PC Make','PC Model','Processor','Core','Generation','Speed','PC Vendor','Operating system','RAM Type','RAM Capacity','HDD 1 Make','HDD 1 Model','HDD 1 Type','HDD 1 Serial No','HDD 1 Capacity','HDD 2 Make','HDD 2 Model','HDD 2 Type','HDD 2 Serial No','HDD 2 Capacity','Remarks'],\n  leds: ['Availability',\"LED's Reg No\",'Make','Model','Serial No','LCD Vendor','Remarks'],\n  stock: ['SKU','Item Name','Category','Unit','Quantity','Reorder Level','Location','Supplier','Unit Cost','Status'],\n  procurement: ['Request No','Item / Description','Category','Quantity','Estimated Cost','Supplier','Department','Requested By','Request Date','Required Date','Status'],\n  distribution: ['PC Reg No','LCD Reg No','Issued To','Type','Location','Desk No','Issue Date','Return Date','Status'],\n  maintenance: ['Asset Reg No','Asset Type','Issue / Fault','Priority','Status','Reported By','Technician','Reported Date','Cost'],\n  locations: ['Room / Location','Building','Floor','Capacity','In-charge'],\n  categories: ['Name','Description','Status'],\n  suppliers: ['Supplier','Contact Person','Email','Phone','City','Status'],\n  users: ['Name','Email','Department','Role','Status'],\n  audit: ['Date/Time','User','Action','Module','Record','Details']\n};\nvar FIELDS = {\n  pcs: ['__avail','regNo','brand','model','processor','core','generation','speed','pcVendor','os','ramType','ram','hddMake','hddModel','hddType','hddSerialNo','storage','hdd2Make','hdd2Model','hdd2Type','hdd2SerialNo','hdd2Capacity','remarks'],\n  leds: ['__avail','regNo','brand','model','serialNo','lcdVendor','remarks'],\n  stock: ['sku','itemName','category','unit','quantity','reorderLevel','location','supplier','unitCost','status'],\n  procurement: ['requestNo','item','category','quantity','estimatedCost','supplier','department','requestedBy','requestDate','requiredDate','status'],\n  distribution: ['pcReg','lcdReg','issuedTo','type','location','deskNo','issueDate','returnDate','status'],\n  maintenance: ['assetReg','assetType','issue','priority','status','reportedBy','technician','reportedDate','cost'],\n  locations: ['name','building','floor','capacity','inCharge'],\n  categories: ['name','description','status'],\n  suppliers: ['name','contactPerson','email','phone','city','status'],\n  users: ['fullName','email','department','role','status'],\n  audit: ['time','user','action','module','record','details']\n};\nvar MODULE_PERM = { pcs:'assets', leds:'assets', stock:'stock',\n  procurement:'procurement', distribution:'distribution',\n  maintenance:'maintenance', locations:'settings', categories:'settings',\n  suppliers:'settings', users:'settings' };\nvar SECRET_FIELDS = ['passHash','passSalt','passIter','syncTokens',\n  'localPassSalt','localPassHash','localPassIter','password','pass',\n  'plainPassword','passwordHash','passwordProof','newPasswordSalt',\n  'newPasswordIter','newPasswordProof'];\nvar TOKEN_DAYS = 90;\nvar MAX_TOKENS = 10;\n\nfunction doGet(e) {\n  return json_({ ok: true, service: 'NIIT IMS Drive Sync', protocol: 2,\n                 time: new Date().toISOString() });\n}\n\nfunction doPost(e) {\n  var lock = LockService.getScriptLock();\n  lock.waitLock(30000);\n  try {\n    var req = JSON.parse((e && e.postData && e.postData.contents) || '{}');\n    var folder = getFolder_();\n    switch (req.action) {\n      case 'setupStatus': return json_(setupStatus_(folder));\n      case 'setupAdmin': return json_(setupAdmin_(folder, req));\n      case 'requestAccount': return json_(requestAccount_(folder, req));\n      case 'loginSalt': return json_(loginSalt_(folder, req));\n      case 'verifyLogin': return json_(verifyLogin_(folder, req));\n      case 'ping': case 'pull': case 'push': case 'snapshot':\n      case 'changePassword': case 'revokeSync':\n        return json_(authedAction_(folder, req));\n      default:\n        return json_({ ok: false, error: 'Unknown action: ' + req.action });\n    }\n  } catch (err) {\n    return json_({ ok: false, error: String(err && err.message || err) });\n  } finally {\n    lock.releaseLock();\n  }\n}\n\n/* ================= helpers ================= */\nfunction cleanStr_(v, max) {\n  return String(v == null ? '' : v).trim().slice(0, max || 200);\n}\nfunction sha256Hex_(s) {\n  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,\n    String(s), Utilities.Charset.UTF_8);\n  var out = '';\n  for (var i = 0; i < bytes.length; i++) {\n    var b = bytes[i] < 0 ? bytes[i] + 256 : bytes[i];\n    out += (b < 16 ? '0' : '') + b.toString(16);\n  }\n  return out;\n}\nfunction constEq_(a, b) {\n  a = String(a || ''); b = String(b || '');\n  var diff = a.length ^ b.length;\n  var n = Math.max(a.length, b.length);\n  for (var i = 0; i < n; i++) {\n    diff |= (a.charCodeAt(i % Math.max(a.length, 1)) || 0) ^\n            (b.charCodeAt(i % Math.max(b.length, 1)) || 0);\n  }\n  return diff === 0 && a.length > 0;\n}\nfunction legacyHash_(p) { // old djb2 \u2014 migration check only, never stored anew\n  var h = 5381, s = 'niit$' + String(p || '');\n  for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;\n  return 'h' + h.toString(36);\n}\nfunction validProofFields_(salt, iter, proof) {\n  salt = String(salt || ''); proof = String(proof || '');\n  iter = Number(iter);\n  return /^[A-Za-z0-9+/=_-]{16,96}$/.test(salt) &&\n         /^[A-Za-z0-9+/=_-]{32,128}$/.test(proof) &&\n         iter >= 10000 && iter <= 2000000;\n}\nfunction proofHash_(proof) { return sha256Hex_('niit-v2$' + String(proof || '')); }\nfunction isLegacyUser_(u) { return !!(u && u.passHash && !u.passSalt); }\nfunction findUserByEmail_(users, email) {\n  email = cleanStr_(email, 160).toLowerCase();\n  for (var i = 0; i < users.length; i++) {\n    var u = users[i];\n    if (u && !u.deleted && String(u.email || '').toLowerCase() === email) return u;\n  }\n  return null;\n}\nfunction stripSecrets_(rec) {\n  var o = {};\n  Object.keys(rec || {}).forEach(function (k) {\n    if (SECRET_FIELDS.indexOf(k) < 0) o[k] = rec[k];\n  });\n  return o;\n}\nfunction publicUser_(u) {\n  var o = stripSecrets_(u);\n  return {\n    id: o.id, fullName: o.fullName || '', email: o.email || '',\n    department: o.department || '', designation: o.designation || '',\n    employeeId: o.employeeId || '', role: o.role || 'Viewer',\n    status: o.status || 'Pending', permissions: o.permissions || null,\n    reason: o.reason || '', createdAt: o.createdAt || '',\n    updatedAt: o.updatedAt || '', version: o.version || 1\n  };\n}\nfunction rolePerms_(role) {\n  function p(spec) {\n    var mods = ['assets','stock','procurement','distribution','maintenance','reports','settings'];\n    var out = {};\n    mods.forEach(function (m) {\n      var s = spec[m] || '';\n      out[m] = { view: s.indexOf('v') >= 0, create: s.indexOf('c') >= 0,\n                 edit: s.indexOf('e') >= 0, del: s.indexOf('d') >= 0 };\n    });\n    return out;\n  }\n  var presets = {\n    'Administrator': p({assets:'vced',stock:'vced',procurement:'vced',distribution:'vced',maintenance:'vced',reports:'vced',settings:'vced'}),\n    'Storekeeper': p({assets:'vce',stock:'vced',procurement:'v',distribution:'vce',maintenance:'v',reports:'v'}),\n    'Procurement Officer': p({assets:'v',stock:'v',procurement:'vced',distribution:'v',reports:'v'}),\n    'Technician': p({assets:'v',stock:'v',distribution:'v',maintenance:'vce',reports:'v'}),\n    'Viewer': p({assets:'v',stock:'v',procurement:'v',distribution:'v',maintenance:'v',reports:'v'})\n  };\n  return presets[role] || null;\n}\nfunction userPerms_(user) {\n  if (!user) return {};\n  if (user.role === 'Administrator') return rolePerms_('Administrator');\n  if (user.role === 'Custom' && user.permissions) return user.permissions;\n  return rolePerms_(user.role) || rolePerms_('Viewer');\n}\nfunction can_(user, module, act) {\n  if (!user || user.status !== 'Active' || user.deleted) return false;\n  if (user.role === 'Administrator') return true;\n  var perms = userPerms_(user);\n  var permMod = MODULE_PERM[module] || module;\n  return !!(perms[permMod] && perms[permMod][act]);\n}\n\n/* Rate limiting via script cache: {count, resetAt} per bucket+email. */\nfunction rateState_(bucket, email) {\n  var cache = CacheService.getScriptCache();\n  var key = 'rl_' + bucket + '_' + sha256Hex_(String(email || '').toLowerCase()).slice(0, 32);\n  var raw = cache.get(key);\n  var st = null;\n  try { st = raw ? JSON.parse(raw) : null; } catch (e) { st = null; }\n  if (!st || !st.resetAt || Date.now() > st.resetAt) st = { count: 0, resetAt: 0 };\n  return { cache: cache, key: key, st: st };\n}\nfunction rateHit_(bucket, email, limit, windowSec) {\n  var r = rateState_(bucket, email);\n  var now = Date.now();\n  if (!r.st.resetAt || now > r.st.resetAt) r.st = { count: 0, resetAt: now + windowSec * 1000 };\n  r.st.count++;\n  r.cache.put(r.key, JSON.stringify(r.st), windowSec);\n  return r.st.count <= limit;\n}\nfunction rateExceeded_(bucket, email, limit) {\n  return rateState_(bucket, email).st.count >= limit;\n}\nfunction rateRecordFailure_(bucket, email, windowSec) {\n  var r = rateState_(bucket, email);\n  var now = Date.now();\n  if (!r.st.resetAt || now > r.st.resetAt) r.st = { count: 0, resetAt: now + windowSec * 1000 };\n  r.st.count++;\n  r.cache.put(r.key, JSON.stringify(r.st), windowSec);\n}\nfunction rateClear_(bucket, email) {\n  var r = rateState_(bucket, email);\n  try { r.cache.remove(r.key); } catch (e) {}\n}\n\n/* ================= tokens ================= */\nfunction issueToken_(user, deviceName) {\n  var token = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');\n  var now = new Date();\n  var expires = new Date(now.getTime() + TOKEN_DAYS * 864e5);\n  var tokens = (user.syncTokens || []).filter(function (t) {\n    return t && t.tokenHash && new Date(t.expiresAt).getTime() > now.getTime();\n  });\n  tokens.push({\n    tokenHash: sha256Hex_(token),\n    deviceName: cleanStr_(deviceName, 120) || 'Device',\n    createdAt: now.toISOString(), lastUsedAt: now.toISOString(),\n    expiresAt: expires.toISOString()\n  });\n  tokens.sort(function (a, b) {\n    return String(a.createdAt).localeCompare(String(b.createdAt));\n  });\n  while (tokens.length > MAX_TOKENS) tokens.shift();\n  user.syncTokens = tokens;\n  return { syncToken: token, tokenExpiresAt: expires.toISOString() };\n}\nfunction authenticate_(folder, req) {\n  var token = cleanStr_(req && req.syncToken, 300);\n  if (!token) return null;\n  var hash = sha256Hex_(token);\n  var users = readModule_(folder, 'users');\n  for (var i = 0; i < users.length; i++) {\n    var u = users[i];\n    if (!u || u.deleted || u.status !== 'Active') continue;\n    var tokens = u.syncTokens || [];\n    for (var j = 0; j < tokens.length; j++) {\n      var t = tokens[j];\n      if (t && constEq_(t.tokenHash, hash)) {\n        if (new Date(t.expiresAt).getTime() <= Date.now()) return null;\n        t.lastUsedAt = new Date().toISOString();\n        u.syncTokens = tokens.filter(function (x) {\n          return x && new Date(x.expiresAt).getTime() > Date.now();\n        });\n        writeModule_(folder, 'users', users);\n        return u;\n      }\n    }\n  }\n  return null;\n}\n\n/* ================= public auth actions ================= */\nfunction setupStatus_(folder) {\n  var users = readModule_(folder, 'users').filter(function (u) {\n    return u && !u.deleted;\n  });\n  return { ok: true, hasUsers: users.length > 0 };\n}\nfunction setupAdmin_(folder, req) {\n  var users = readModule_(folder, 'users');\n  var live = users.filter(function (u) { return u && !u.deleted; });\n  if (live.length) return { ok: false, error: 'Setup is already complete. Sign in or request an account.' };\n  var u = req.user || {};\n  var fullName = cleanStr_(u.fullName, 120);\n  var email = cleanStr_(u.email, 160).toLowerCase();\n  var department = cleanStr_(u.department, 120);\n  if (!fullName || !department || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) ||\n      !validProofFields_(u.passwordSalt, u.passwordIter, u.passwordProof)) {\n    return { ok: false, error: 'Please complete name, valid email, department and password' };\n  }\n  var now = new Date().toISOString();\n  var admin = {\n    id: cleanStr_(u.id, 80) || ('usr-' + Utilities.getUuid()),\n    fullName: fullName, email: email, department: department,\n    designation: cleanStr_(u.designation, 120) || 'System Administrator',\n    employeeId: cleanStr_(u.employeeId, 80),\n    role: 'Administrator', status: 'Active',\n    passSalt: String(u.passwordSalt), passIter: Number(u.passwordIter),\n    passHash: proofHash_(u.passwordProof), syncTokens: [],\n    permissions: rolePerms_('Administrator'), reason: '',\n    createdAt: now, createdBy: 'Setup', updatedAt: now,\n    updatedBy: 'Setup', updatedOn: now, version: 1, deleted: false\n  };\n  var issued = issueToken_(admin, req.deviceName);\n  users.push(admin);\n  writeModule_(folder, 'users', users);\n  updateMirrorModule_(folder, 'users');\n  return { ok: true, status: 'Active', user: publicUser_(admin),\n           syncToken: issued.syncToken, tokenExpiresAt: issued.tokenExpiresAt };\n}\nfunction requestAccount_(folder, req) {\n  var u = req.user || {};\n  var fullName = cleanStr_(u.fullName, 120);\n  var email = cleanStr_(u.email, 160).toLowerCase();\n  var department = cleanStr_(u.department, 120);\n  if (!rateHit_('request', email || 'unknown', 5, 3600)) {\n    return { ok: false, error: 'Too many requests for this email. Try again later.' };\n  }\n  if (!fullName || !department || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) ||\n      !validProofFields_(u.passwordSalt, u.passwordIter, u.passwordProof)) {\n    return { ok: false, error: 'Please complete name, valid email, department and password' };\n  }\n  var allowedRoles = ['Storekeeper', 'Procurement Officer', 'Technician', 'Viewer'];\n  var role = allowedRoles.indexOf(u.role) >= 0 ? u.role : 'Viewer';\n  var users = readModule_(folder, 'users');\n  if (findUserByEmail_(users, email)) {\n    return { ok: false, error: 'An account with this email already exists or is pending approval. Try signing in.' };\n  }\n  var pending = users.filter(function (x) {\n    return x && !x.deleted && x.status === 'Pending';\n  }).length;\n  if (pending >= 50) {\n    return { ok: false, error: 'Too many pending account requests. Contact the administrator.' };\n  }\n  var id = cleanStr_(u.id, 80);\n  if (!id || users.some(function (x) { return x && x.id === id; })) {\n    id = 'usr-' + Utilities.getUuid();\n  }\n  var now = new Date().toISOString();\n  users.push({\n    id: id, fullName: fullName, email: email, department: department,\n    designation: cleanStr_(u.designation, 120),\n    employeeId: cleanStr_(u.employeeId, 80), role: role, status: 'Pending',\n    passSalt: String(u.passwordSalt), passIter: Number(u.passwordIter),\n    passHash: proofHash_(u.passwordProof), syncTokens: [],\n    permissions: rolePerms_(role),\n    reason: cleanStr_(u.reason, 1000),\n    createdAt: now, createdBy: 'Self (request)', updatedAt: now,\n    updatedBy: 'Self (request)', updatedOn: now, version: 1, deleted: false\n  });\n  writeModule_(folder, 'users', users);\n  updateMirrorModule_(folder, 'users');\n  return { ok: true };\n}\nfunction loginSalt_(folder, req) {\n  var email = cleanStr_(req.email, 160).toLowerCase();\n  if (!rateHit_('salt', email || 'unknown', 30, 900)) {\n    return { ok: false, error: 'Too many attempts. Try again later.' };\n  }\n  var user = findUserByEmail_(readModule_(folder, 'users'), email);\n  if (!user) return { ok: true, exists: false, legacy: false };\n  if (isLegacyUser_(user)) return { ok: true, exists: true, legacy: true };\n  if (user.passSalt) {\n    return { ok: true, exists: true, legacy: false,\n             salt: user.passSalt, iter: Number(user.passIter) || 210000 };\n  }\n  return { ok: true, exists: true, legacy: false };\n}\nfunction verifyLogin_(folder, req) {\n  var email = cleanStr_(req.email, 160).toLowerCase();\n  var generic = { ok: false, error: 'Incorrect email or password' };\n  if (req.passwordHash || req.passHash) {\n    return { ok: false, error: 'Hash-only login is not accepted. Update the app and sign in again.' };\n  }\n  if (!email) return generic;\n  if (rateExceeded_('login', email, 5)) {\n    return { ok: false, error: 'Too many failed attempts. Try again in 15 minutes.' };\n  }\n  var users = readModule_(folder, 'users');\n  var user = findUserByEmail_(users, email);\n  if (!user) { rateRecordFailure_('login', email, 900); return generic; }\n  var ok = false;\n  if (isLegacyUser_(user)) {\n    // One-time migration: password sent once over HTTPS, immediately\n    // replaced by a v2 salt/proof hash. Hash-only login stays rejected.\n    if (typeof req.password !== 'string' || !req.password ||\n        !validProofFields_(req.newPasswordSalt, req.newPasswordIter, req.newPasswordProof)) {\n      rateRecordFailure_('login', email, 900);\n      return generic;\n    }\n    ok = constEq_(user.passHash, legacyHash_(req.password));\n    if (ok) {\n      user.passSalt = String(req.newPasswordSalt);\n      user.passIter = Number(req.newPasswordIter);\n      user.passHash = proofHash_(req.newPasswordProof);\n      user.syncTokens = user.syncTokens || [];\n      user.updatedAt = new Date().toISOString();\n      user.updatedBy = 'Security upgrade';\n      user.version = (Number(user.version) || 1) + 1;\n    }\n  } else if (user.passSalt) {\n    if (!validProofFields_(user.passSalt, user.passIter, req.passwordProof)) {\n      rateRecordFailure_('login', email, 900);\n      return generic;\n    }\n    ok = constEq_(user.passHash, proofHash_(req.passwordProof));\n  }\n  if (!ok) { rateRecordFailure_('login', email, 900); return generic; }\n  rateClear_('login', email);\n  if (user.status === 'Pending') {\n    writeModule_(folder, 'users', users);\n    return { ok: true, status: 'Pending' };\n  }\n  if (user.status !== 'Active') {\n    writeModule_(folder, 'users', users);\n    return generic;\n  }\n  var issued = issueToken_(user, req.deviceName);\n  writeModule_(folder, 'users', users);\n  return { ok: true, status: 'Active', user: publicUser_(user),\n           syncToken: issued.syncToken, tokenExpiresAt: issued.tokenExpiresAt };\n}\n\n/* ================= authenticated actions ================= */\nfunction visibleModules_(folder, user) {\n  var out = {};\n  REGISTER_MODULES.forEach(function (m) { out[m] = readModule_(folder, m); });\n  if (user.role === 'Administrator') {\n    out.users = readModule_(folder, 'users').map(stripSecrets_);\n    out.audit = readModule_(folder, 'audit');\n  }\n  return out;\n}\nfunction authedAction_(folder, req) {\n  if (req.action === 'revokeSync') {\n    var token = cleanStr_(req.syncToken, 300);\n    if (token) {\n      var hash = sha256Hex_(token);\n      var users = readModule_(folder, 'users');\n      var changed = false;\n      users.forEach(function (u) {\n        if (u && u.syncTokens) {\n          var before = u.syncTokens.length;\n          u.syncTokens = u.syncTokens.filter(function (t) {\n            return !(t && constEq_(t.tokenHash, hash));\n          });\n          if (u.syncTokens.length !== before) changed = true;\n        }\n      });\n      if (changed) writeModule_(folder, 'users', users);\n    }\n    return { ok: true };\n  }\n  var user = authenticate_(folder, req);\n  if (!user) {\n    return { ok: false, authError: true,\n             error: 'Sign in again online \u2014 your sync session has expired or was revoked.' };\n  }\n  if (req.action === 'ping') {\n    var sheet = getMirror_(folder);\n    return { ok: true, folderName: folder.getName(), folderId: folder.getId(),\n             folderUrl: folder.getUrl(), sheetUrl: sheet.getUrl(),\n             user: publicUser_(user), serverTime: new Date().toISOString() };\n  }\n  if (req.action === 'pull') {\n    return { ok: true, modules: visibleModules_(folder, user),\n             settings: readSettings_(folder), user: publicUser_(user),\n             serverTime: new Date().toISOString() };\n  }\n  if (req.action === 'snapshot') {\n    if (user.role !== 'Administrator') {\n      return { ok: false, error: 'Only an Administrator can take a Drive snapshot.' };\n    }\n    return { ok: true, path: snapshot_(folder),\n             serverTime: new Date().toISOString() };\n  }\n  if (req.action === 'changePassword') {\n    return changePassword_(folder, user, req);\n  }\n  if (req.action === 'push') {\n    return push_(folder, user, req);\n  }\n  return { ok: false, error: 'Unknown action: ' + req.action };\n}\nfunction changePassword_(folder, authUser, req) {\n  if (!authUser.passSalt ||\n      !validProofFields_(authUser.passSalt, authUser.passIter, req.currentPasswordProof) ||\n      !validProofFields_(req.newPasswordSalt, req.newPasswordIter, req.newPasswordProof)) {\n    return { ok: false, error: 'Current password is incorrect' };\n  }\n  if (!constEq_(authUser.passHash, proofHash_(req.currentPasswordProof))) {\n    return { ok: false, error: 'Current password is incorrect' };\n  }\n  var users = readModule_(folder, 'users');\n  var user = null;\n  users.forEach(function (u) { if (u && u.id === authUser.id) user = u; });\n  if (!user) return { ok: false, error: 'Account not found' };\n  user.passSalt = String(req.newPasswordSalt);\n  user.passIter = Number(req.newPasswordIter);\n  user.passHash = proofHash_(req.newPasswordProof);\n  user.syncTokens = []; // revoke every device, then issue this one\n  user.updatedAt = new Date().toISOString();\n  user.updatedBy = user.email;\n  user.version = (Number(user.version) || 1) + 1;\n  var issued = issueToken_(user, req.deviceName);\n  writeModule_(folder, 'users', users);\n  return { ok: true, user: publicUser_(user),\n           syncToken: issued.syncToken, tokenExpiresAt: issued.tokenExpiresAt };\n}\n\nfunction recordWins_(incoming, cur) {\n  if (!cur) return true;\n  var a = String(cur.updatedAt || ''), b = String(incoming.updatedAt || '');\n  return b > a || (b === a && Number(incoming.version || 0) > Number(cur.version || 0));\n}\nfunction sameRecord_(a, b) {\n  function clean(r) {\n    var o = {};\n    Object.keys(r || {}).sort().forEach(function (k) {\n      if (k === '__avail' || k === 'updatedOn') return;\n      o[k] = r[k];\n    });\n    return JSON.stringify(o);\n  }\n  return clean(a) === clean(b);\n}\nfunction push_(folder, user, req) {\n  var conflicts = [];\n  var incoming = req.modules || {};\n  MODULES.forEach(function (m) {\n    if (!Array.isArray(incoming[m])) return;\n    if (m === 'users') { pushUsers_(folder, user, incoming[m], conflicts); return; }\n    if (m === 'audit') { pushAudit_(folder, user, incoming[m]); return; }\n    var master = readModule_(folder, m);\n    var byId = {};\n    master.forEach(function (r) { if (r && r.id) byId[r.id] = r; });\n    var changed = false;\n    incoming[m].forEach(function (raw) {\n      if (!raw || !raw.id) return;\n      var rec = stripSecrets_(raw);\n      var cur = byId[rec.id];\n      if (cur && sameRecord_(cur, rec)) return;\n      if (cur && !recordWins_(rec, cur)) {\n        conflicts.push({ module: m, id: rec.id,\n          keptUpdatedAt: cur.updatedAt || '', droppedUpdatedAt: rec.updatedAt || '' });\n        return;\n      }\n      var act = !cur ? 'create' : (rec.deleted && !cur.deleted ? 'del' : 'edit');\n      if (!can_(user, m, act)) {\n        conflicts.push({ module: m, id: rec.id,\n          note: 'Not permitted for role ' + user.role + ' (' + act + ' ' + m + ') \u2014 change not saved to Drive' });\n        return;\n      }\n      byId[rec.id] = rec;\n      changed = true;\n    });\n    if (changed) {\n      writeModule_(folder, m, Object.keys(byId).map(function (k) { return byId[k]; }));\n    }\n  });\n  if (req.settings) {\n    if (user.role !== 'Administrator') {\n      conflicts.push({ module: 'settings', id: '',\n        note: 'Settings can only be changed by an Administrator \u2014 change not saved to Drive' });\n    } else {\n      var cur = readSettings_(folder);\n      if (!cur || String(req.settings.updatedAt || '') >= String(cur.updatedAt || '')) {\n        writeSettings_(folder, req.settings);\n      }\n    }\n  }\n  updateMirror_(folder);\n  return { ok: true, modules: visibleModules_(folder, user),\n           settings: readSettings_(folder), conflicts: conflicts,\n           user: publicUser_(user), serverTime: new Date().toISOString() };\n}\nfunction pushAudit_(folder, user, incoming) {\n  var master = readModule_(folder, 'audit');\n  var seen = {};\n  master.forEach(function (r) { if (r && r.id) seen[r.id] = true; });\n  var changed = false;\n  incoming.forEach(function (raw) {\n    if (!raw || !raw.id || seen[raw.id]) return; // append-only\n    var rec = stripSecrets_(raw);\n    rec.user = user.fullName || user.email;\n    rec.createdBy = user.email;\n    rec.updatedBy = user.email;\n    master.push(rec);\n    seen[rec.id] = true;\n    changed = true;\n  });\n  if (changed) writeModule_(folder, 'audit', master);\n}\nfunction pushUsers_(folder, authUser, incoming, conflicts) {\n  if (authUser.role !== 'Administrator') {\n    conflicts.push({ module: 'users', id: '',\n      note: 'Only an Administrator can change user accounts \u2014 change not saved to Drive' });\n    return;\n  }\n  var master = readModule_(folder, 'users');\n  var byId = {};\n  master.forEach(function (r) { if (r && r.id) byId[r.id] = r; });\n  var changed = false;\n  incoming.forEach(function (raw) {\n    if (!raw || !raw.id) return;\n    var cur = byId[raw.id];\n    var hasNewPassword = validProofFields_(raw.newPasswordSalt,\n      raw.newPasswordIter, raw.newPasswordProof);\n    var rec = stripSecrets_(raw);\n    if (cur && !hasNewPassword && sameRecord_(stripSecrets_(cur), rec)) return;\n    if (cur && !hasNewPassword && !recordWins_(rec, cur)) {\n      conflicts.push({ module: 'users', id: rec.id,\n        keptUpdatedAt: cur.updatedAt || '', droppedUpdatedAt: rec.updatedAt || '' });\n      return;\n    }\n    // Preserve server-side secrets; client secret fields are ignored.\n    if (cur) {\n      if (cur.passSalt) rec.passSalt = cur.passSalt;\n      if (cur.passIter) rec.passIter = cur.passIter;\n      if (cur.passHash) rec.passHash = cur.passHash;\n      rec.syncTokens = cur.syncTokens || [];\n    } else {\n      rec.syncTokens = [];\n    }\n    rec.email = cleanStr_(rec.email, 160).toLowerCase();\n    var dup = master.some(function (x) {\n      return x && x.id !== rec.id && !x.deleted &&\n        String(x.email || '').toLowerCase() === rec.email;\n    });\n    if (!rec.email || dup) {\n      conflicts.push({ module: 'users', id: rec.id,\n        note: 'Duplicate or missing email \u2014 user change not saved to Drive' });\n      return;\n    }\n    var roles = ['Administrator','Storekeeper','Procurement Officer','Technician','Viewer','Custom'];\n    if (roles.indexOf(rec.role) < 0) rec.role = 'Viewer';\n    if (['Active','Inactive','Pending'].indexOf(rec.status) < 0) rec.status = 'Pending';\n    // Never let an admin lock themselves out.\n    if (rec.id === authUser.id && (rec.role !== 'Administrator' ||\n        rec.status !== 'Active' || rec.deleted)) {\n      rec.role = 'Administrator'; rec.status = 'Active'; rec.deleted = false;\n      conflicts.push({ module: 'users', id: rec.id,\n        note: 'You cannot demote, deactivate or delete your own Administrator account' });\n    }\n    if (hasNewPassword) {\n      rec.passSalt = String(raw.newPasswordSalt);\n      rec.passIter = Number(raw.newPasswordIter);\n      rec.passHash = proofHash_(raw.newPasswordProof);\n      rec.syncTokens = []; // password reset revokes that user's devices\n    }\n    byId[rec.id] = rec;\n    changed = true;\n  });\n  var result = Object.keys(byId).map(function (k) { return byId[k]; });\n  var activeAdmins = result.filter(function (u) {\n    return u && !u.deleted && u.role === 'Administrator' && u.status === 'Active';\n  }).length;\n  if (!activeAdmins) {\n    conflicts.push({ module: 'users', id: '',\n      note: 'At least one active Administrator must remain \u2014 user changes not saved to Drive' });\n    return;\n  }\n  if (changed) {\n    writeModule_(folder, 'users', result);\n    // Keep the in-memory auth user in step for the response profile.\n    result.forEach(function (u) {\n      if (u.id === authUser.id) {\n        Object.keys(stripSecrets_(u)).forEach(function (k) { authUser[k] = u[k]; });\n      }\n    });\n  }\n}\n\n/** Daily backup trigger target: run setupDailyBackup() once in the editor. */\nfunction dailyBackup() { snapshot_(getFolder_()); }\nfunction setupDailyBackup() {\n  ScriptApp.getProjectTriggers().forEach(function (t) {\n    if (t.getHandlerFunction() === 'dailyBackup') ScriptApp.deleteTrigger(t);\n  });\n  ScriptApp.newTrigger('dailyBackup').timeBased().everyDays(1).atHour(2).create();\n}\n\nfunction getFolder_() {\n  var folder;\n  if (FOLDER_ID) {\n    folder = DriveApp.getFolderById(FOLDER_ID);\n  } else {\n    var it = DriveApp.getFoldersByName(FOLDER_NAME);\n    folder = it.hasNext() ? it.next() : DriveApp.createFolder(FOLDER_NAME);\n  }\n  ensureSub_(folder, 'data'); ensureSub_(folder, 'backup'); ensureSub_(folder, 'exports');\n  return folder;\n}\nfunction ensureSub_(folder, name) {\n  var it = folder.getFoldersByName(name);\n  return it.hasNext() ? it.next() : folder.createFolder(name);\n}\nfunction dataFolder_(folder) { return ensureSub_(folder, 'data'); }\n\nfunction readModule_(folder, m) {\n  var it = dataFolder_(folder).getFilesByName(m + '.json');\n  if (!it.hasNext()) return [];\n  try { return JSON.parse(it.next().getBlob().getDataAsString() || '[]'); } catch (e) { return []; }\n}\nfunction writeModule_(folder, m, records) {\n  var df = dataFolder_(folder);\n  var it = df.getFilesByName(m + '.json');\n  var text = JSON.stringify(records);\n  if (it.hasNext()) it.next().setContent(text); else df.createFile(m + '.json', text, 'application/json');\n}\nfunction readSettings_(folder) {\n  var it = dataFolder_(folder).getFilesByName('settings.json');\n  if (!it.hasNext()) return null;\n  try { return JSON.parse(it.next().getBlob().getDataAsString() || 'null'); } catch (e) { return null; }\n}\nfunction writeSettings_(folder, settings) {\n  var df = dataFolder_(folder);\n  var it = df.getFilesByName('settings.json');\n  var text = JSON.stringify(settings);\n  if (it.hasNext()) it.next().setContent(text); else df.createFile('settings.json', text, 'application/json');\n}\n\nfunction getMirror_(folder) {\n  var it = folder.getFilesByName('NIIT IMS Mirror');\n  if (it.hasNext()) return SpreadsheetApp.open(it.next());\n  var ss = SpreadsheetApp.create('NIIT IMS Mirror');\n  DriveApp.getFileById(ss.getId()).moveTo(folder);\n  return ss;\n}\nfunction updateMirrorModule_(folder, m) {\n  var ss = getMirror_(folder);\n  var name = m.charAt(0).toUpperCase() + m.slice(1);\n  var sh = ss.getSheetByName(name) || ss.insertSheet(name);\n  var records = readModule_(folder, m).filter(function (r) { return !r.deleted; });\n  var rows = [HEADERS[m]];\n  records.forEach(function (r) {\n    rows.push(FIELDS[m].map(function (f) { return r[f] == null ? '' : String(r[f]); }));\n  });\n  sh.clearContents();\n  sh.getRange(1, 1, rows.length, HEADERS[m].length).setValues(rows);\n  sh.setFrozenRows(1);\n  return ss;\n}\nfunction updateMirror_(folder) {\n  var ss = null;\n  MODULES.forEach(function (m) { ss = updateMirrorModule_(folder, m); });\n  var first = ss.getSheets()[0];\n  if (first && first.getName() === 'Sheet1' && ss.getSheets().length > 1) ss.deleteSheet(first);\n}\n\nfunction snapshot_(folder) {\n  var stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd-HHmm');\n  var dest = ensureSub_(ensureSub_(folder, 'backup'), stamp);\n  var files = dataFolder_(folder).getFiles();\n  while (files.hasNext()) { var f = files.next(); f.makeCopy(f.getName(), dest); }\n  return 'backup/' + stamp;\n}\n\nfunction json_(obj) {\n  return ContentService.createTextOutput(JSON.stringify(obj))\n    .setMimeType(ContentService.MimeType.JSON);\n}\n";
 var syncBusy=false,autoSyncTimer=null;
 function syncCfg(){if(!DB.sync)DB.sync=defaultSync();return DB.sync}
-function syncConfigured(){var s=syncCfg();return !!(s.url&&s.key)}
+function syncConfigured(){var s=syncCfg();return !!(s.url&&(s.token||s.legacyKey))}
+function isAdmin(){var u=me();return !!(u&&u.role==="Administrator")}
 function isViewer(){var u=me();return !!(u&&u.role==="Viewer")}
 function pendingCount(){var s=syncCfg(),since=s.lastSyncISO||"",n=0;
  SYNC_COLLS.forEach(function(c){(DB[c]||[]).forEach(function(r){if(!since||String(r.updatedAt||"")>since)n++})});
  if(DB.settingsMeta&&(!since||String(DB.settingsMeta.updatedAt||"")>since))n++;
  return n}
 function syncStatusText(){var s=syncCfg();
- if(!syncConfigured())return "Not connected";
+ if(s.needsRelogin)return "Security upgraded — sign in again online";
+ if(!s.token&&s.legacyKey)return "Security upgrade pending — sign in online after server upgrade";
+ if(!syncConfigured())return "Not connected — sign in online";
  if(syncBusy)return "Syncing…";
  if(s.lastError)return "Error — "+s.lastError;
  if(s.dirty)return (navigator.onLine===false?"Offline — ":"")+pendingCount()+" change(s) waiting";
@@ -1751,22 +1996,40 @@ function updateSyncPill(){var el=document.getElementById("syncPill");if(!el)retu
  el.className=cls;el.innerHTML="<i></i><span>"+esc(txt)+"</span>";
  var st=document.getElementById("syncStatusLine");if(st)st.textContent=txt}
 function setSyncError(msg){var s=syncCfg();s.lastError=msg||"";updateSyncPill()}
-function scheduleAutoSync(){var s=DB.sync;if(!s||!s.auto||!syncConfigured()||syncBusy||!s.dirty)return;
+function scheduleAutoSync(){var s=DB.sync;if(!s||!s.auto||!(s.token||s.legacyKey)||syncBusy||!s.dirty)return;
  if(navigator.onLine===false){updateSyncPill();return}
  clearTimeout(autoSyncTimer);
  autoSyncTimer=setTimeout(function(){if(syncCfg().auto&&syncCfg().dirty)syncNow(true)},1500)}
-function syncPayload(action,extra){var u=me(),s=syncCfg();
- var p={key:s.key,action:action,deviceId:s.deviceId,deviceName:s.deviceName||"Android device",
+function syncPayload(action,extra){var s=syncCfg();
+ var p={syncToken:s.token,action:action,deviceId:s.deviceId,
+  deviceName:s.deviceName||"Android device"};
+ if(extra)Object.keys(extra).forEach(function(k){p[k]=extra[k]});
+ return p}
+function legacySyncPayload(action,extra){var u=me(),s=syncCfg();
+ /* Pre-upgrade server only. Removed automatically after v2 sign-in. */
+ var p={key:s.legacyKey,action:action,deviceId:s.deviceId,
+  deviceName:s.deviceName||"Android device",
   userEmail:u?u.email:"",userRole:u?u.role:"",role:u?u.role:""};
  if(extra)Object.keys(extra).forEach(function(k){p[k]=extra[k]});
  return p}
+function pushableModules(){var u=me();if(!u)return[];
+ if(u.role==="Administrator")return SYNC_COLLS.slice();
+ if(u.role==="Viewer")return[];
+ var map={pcs:"assets",leds:"assets",stock:"stock",procurement:"procurement",
+  distribution:"distribution",maintenance:"maintenance",
+  locations:"settings",categories:"settings",suppliers:"settings"};
+ var out=Object.keys(map).filter(function(c){return can(map[c],"create")||can(map[c],"edit")||can(map[c],"del")});
+ out.push("audit");return out}
 function syncModulesPayload(){var mods={};
- SYNC_COLLS.forEach(function(c){mods[c]=(DB[c]||[]).map(function(r){
-  var o=JSON.parse(JSON.stringify(r));
-  delete o.password;delete o.pass;delete o.plainPassword;
+ pushableModules().forEach(function(c){mods[c]=(DB[c]||[]).map(function(r){
+  var o=stripUserSecrets(r);
   if(c==="pcs"||c==="leds")o.__avail=o.deleted?"":availability(o);
   if(c==="pcs")o.os=o.operatingSystem||o.os||"";
   if(c==="audit")o.time=o.at||o.time||"";
+  if(c==="users"&&pendingUserSecrets[r.id]){
+   var sec=pendingUserSecrets[r.id];
+   o.newPasswordSalt=sec.newPasswordSalt;o.newPasswordIter=sec.newPasswordIter;
+   o.newPasswordProof=sec.newPasswordProof}
   return o})});
  return mods}
 function syncSettingsPayload(){return{profile:DB.profile,alerts:DB.alerts,
@@ -1800,13 +2063,21 @@ function syncTransport(url,bodyJson){
    throw err})}
 function syncPost(action,extra){
  var s=syncCfg();
- if(!syncConfigured())return Promise.reject(new Error("Not connected — paste Web App URL and Sync Key first"));
+ if(!s.token&&!s.legacyKey)return Promise.reject(new Error("Not connected — sign in online to sync"));
  if(navigator.onLine===false)return Promise.reject(new Error("Offline — no internet connection"));
- return syncTransport(s.url,JSON.stringify(syncPayload(action,extra)))
+ var payload=s.token?syncPayload(action,extra):legacySyncPayload(action,extra);
+ return syncTransport(s.url||SYNC_URL_DEFAULT,JSON.stringify(payload))
   .then(function(text){
    var data;try{data=JSON.parse(text)}catch(e){throw new Error("Unexpected response from Apps Script — check the Web App URL")}
-   if(!data||data.ok!==true)throw new Error((data&&data.error)||"Sync failed");
+   if(!data||data.ok!==true){var err=new Error((data&&data.error)||"Sync failed");
+    err.server=true;err.authError=!!(data&&data.authError);throw err}
    return data})}
+function forceRelogin(msg){
+ var s=syncCfg();s.token="";s.tokenExpiresAt="";s.legacyKey="";
+ s.connected=false;s.needsRelogin=true;s.dirty=true;
+ setSyncError(msg||"Security upgraded — sign in again online");
+ DB.session=null;save();updateSyncPill();
+ renderAuth();authMsg(false,"Security upgraded — sign in again online. Your local data and waiting changes are safe.")}
 function recordContentKey(r){var o={};Object.keys(r||{}).sort().forEach(function(k){
   if(k==="__avail"||k==="updatedOn")return;o[k]=r[k]});return JSON.stringify(o)}
 function addConflicts(list){if(!list||!list.length)return;var s=syncCfg();
@@ -1828,6 +2099,10 @@ function mergeModules(incoming,settings){var conflicts=[];
   var byId={};DB[c].forEach(function(r){if(r&&r.id)byId[r.id]=r});
   incoming[c].forEach(function(raw){if(!raw||!raw.id)return;
    var r=JSON.parse(JSON.stringify(raw));delete r.__avail;
+   if(c==="users"){["passSalt","passIter","syncTokens"].forEach(function(k){delete r[k]});
+    var localU=byId[r.id]||DB.users.filter(function(x){return x.email&&r.email&&x.email.toLowerCase()===String(r.email).toLowerCase()})[0];
+    if(localU){["localPassSalt","localPassIter","localPassHash","passHash"].forEach(function(k){
+     if(localU[k]!=null)r[k]=localU[k]})}}
    if(c==="audit"&&!r.at)r.at=r.time||"";
    var cur=byId[r.id];
    if(!cur){byId[r.id]=r;return}
@@ -1851,9 +2126,7 @@ function mergeModules(incoming,settings){var conflicts=[];
  addConflicts(conflicts);
  return conflicts}
 function afterSyncApply(){migrateSyncData();
- if(DB.session&&!me()){var admin=L("users").filter(function(u){
-   return u.role==="Administrator"&&u.status==="Active"})[0];
-  DB.session=admin?admin.id:null}
+ if(DB.session&&!me()){DB.session=null;syncCfg().needsRelogin=true}
  save();updateSyncPill()}
 function finishSyncOk(serverTime){var s=syncCfg();
  s.connected=true;s.lastError="";s.dirty=false;
@@ -1868,22 +2141,31 @@ function refreshAfterSync(silent){updateSyncPill();
   b.classList.toggle("on",b.dataset.nav===screen)})}
 function syncNow(silent){
  if(syncBusy)return Promise.resolve(false);
- if(!syncConfigured()){if(!silent)toast("Not connected — paste Web App URL and Sync Key first");return Promise.resolve(false)}
- if(navigator.onLine===false){syncCfg().dirty=syncCfg().dirty||pendingCount()>0;
+ var s=syncCfg();
+ if(!s.token&&!s.legacyKey){
+  if(!silent)toast("Not connected — sign in online to sync");
+  return Promise.resolve(false)}
+ if(navigator.onLine===false){s.dirty=s.dirty||pendingCount()>0;
   setSyncError("Offline — no internet, "+pendingCount()+" change(s) waiting");save();updateSyncPill();
   if(!silent)toast("Offline — "+pendingCount()+" change(s) waiting");return Promise.resolve(false)}
  syncBusy=true;setSyncError("");updateSyncPill();
  var viewer=isViewer();
- var req=viewer?syncPost("pull",{})
-  :syncPost("push",{modules:syncModulesPayload(),settings:syncSettingsPayload()});
+ var extra=viewer?{}:{modules:syncModulesPayload()};
+ if(isAdmin())extra.settings=syncSettingsPayload();
+ var req=viewer?syncPost("pull",{}):syncPost("push",extra);
  return req.then(function(data){
    mergeModules(data.modules,data.settings);
    if(data.conflicts)addConflicts(data.conflicts);
+   if(!viewer)pendingUserSecrets={};
    syncBusy=false;finishSyncOk(data.serverTime);
    if(!silent)toast(viewer?"Downloaded latest from Google Drive ✓":"Synced with Google Drive ✓");
    refreshAfterSync(silent);return true})
   .catch(function(err){syncBusy=false;
    var msg=String(err&&err.message||err);
+   if(err&&err.authError||/Sign in again online|Invalid sync key|sync session has expired/i.test(msg)){
+    forceRelogin("Security upgraded — sign in again online");
+    if(!silent)toast("Security upgraded — sign in again online");
+    return false}
    if(/failed to fetch/i.test(msg))msg="Network error (failed to fetch) — check internet, then Sync Now";
    syncCfg().dirty=true;setSyncError(msg);
    save();updateSyncPill();
@@ -1891,15 +2173,15 @@ function syncNow(silent){
    if(screen==="settings"&&settingsTab==="sync"&&!silent)go("settings");
    return false})}
 function readSyncFields(){var s=syncCfg();
- var url=document.getElementById("sy_url"),key=document.getElementById("sy_key"),
+ var url=document.getElementById("sy_url"),
      dev=document.getElementById("sy_device"),auto=document.getElementById("sy_auto");
- if(url)s.url=url.value.trim();if(key)s.key=key.value.trim();
+ if(url)s.url=url.value.trim()||SYNC_URL_DEFAULT;
  if(dev)s.deviceName=dev.value.trim();if(auto)s.auto=auto.checked;
  return s}
 function connectSync(){var s=readSyncFields();
  if(s.url&&s.url.indexOf("drive.google.com")>=0){var m="This is a Drive folder link. Paste the Apps Script Web App URL ending with /exec.";s.connected=false;setSyncError(m);save();updateSyncPill();toast(m);return}
  if(!s.url||!/^https:\/\//.test(s.url)){toast("Paste the Apps Script Web App URL (https://…/exec)");return}
- if(!s.key){toast("Enter the Sync Key from your Apps Script");return}
+ if(!s.token&&!s.legacyKey){toast("Sign in online first — your account gives this device its sync access");return}
  save();syncBusy=true;setSyncError("");updateSyncPill();
  syncPost("ping",{}).then(function(data){syncBusy=false;
    s.connected=true;s.folderName=data.folderName||"NIIT IMS Data";
@@ -1907,31 +2189,15 @@ function connectSync(){var s=readSyncFields();
    s.sheetUrl=data.sheetUrl||"";s.lastError="";
    audit("Connect","Drive Sync",s.folderName,"Device: "+(s.deviceName||""));
    save();updateSyncPill();toast("Connected to Google Drive folder: "+s.folderName);
-   if(!s.firstConnectDone)openFirstConnectChoice();else go("settings");
+   go("settings");
   }).catch(function(err){syncBusy=false;s.connected=false;
+   if(err&&err.authError){forceRelogin();return}
    setSyncError(String(err&&err.message||err));save();updateSyncPill();
    toast("Connect failed: "+String(err&&err.message||err));go("settings")})}
-function openFirstConnectChoice(){
- openModal("First sync — choose how to start",
-  "Connected to “"+(syncCfg().folderName||"NIIT IMS Data")+"”. Merge is recommended.",
-  '<label class="alloc"><input type="radio" name="fcMode" value="merge" checked><div><b>Merge both (recommended)</b><br><small style="color:var(--mut)">Combine this device and Drive data record by record. Latest edit wins.</small></div></label>'+
-  '<label class="alloc"><input type="radio" name="fcMode" value="upload"><div><b>Upload this device as master</b><br><small style="color:var(--mut)">This device\'s records win over Drive copies of the same records.</small></div></label>'+
-  '<label class="alloc"><input type="radio" name="fcMode" value="download"><div><b>Download Drive master</b><br><small style="color:var(--mut)">Replace this device\'s data with Drive data. A local backup file is saved first.</small></div></label>'+
-  '<div class="modal-foot"><button class="btn ghost" onclick="closeModal();go(\'settings\')">Later</button>'+
-  '<button class="btn primary" onclick="doFirstConnect()">Continue</button></div>')}
-function doFirstConnect(){var sel=document.querySelector('input[name="fcMode"]:checked');
- var mode=sel?sel.value:"merge";closeModal();
- if(mode==="download"){downloadMaster();return}
- if(mode==="upload"){var now=new Date(Date.now()+864e5).toISOString(),u=me();
-  SYNC_COLLS.forEach(function(c){(DB[c]||[]).forEach(function(r){
-   r.updatedAt=now;r.version=(Number(r.version)||1)+1;
-   r.updatedBy=u?(u.email||u.fullName):r.updatedBy})});
-  if(DB.settingsMeta){DB.settingsMeta.updatedAt=now;DB.settingsMeta.version++}
-  syncCfg().dirty=true;save()}
- syncNow(false)}
 function downloadMaster(){
  var copy=JSON.parse(JSON.stringify(DB));copy.session=null;
- if(copy.sync)delete copy.sync.key;
+ if(copy.sync){delete copy.sync.token;delete copy.sync.legacyKey;delete copy.sync.key}
+ copy.users=(copy.users||[]).map(stripUserSecrets);copy.pendingRequests=[];
  try{localStorage.setItem(LS+"_preSyncBackup",JSON.stringify(copy))}catch(e){}
  saveFile("NIIT-IMS-pre-sync-backup-"+today()+".json",JSON.stringify(copy,null,2));
  syncBusy=true;updateSyncPill();
@@ -1941,6 +2207,11 @@ function downloadMaster(){
      if(Array.isArray(data.modules[c]))DB[c]=data.modules[c].map(function(r){
        var o=JSON.parse(JSON.stringify(r));delete o.__avail;
        if(c==="audit"&&!o.at)o.at=o.time||"";return o})});
+   if(data.modules&&Array.isArray(data.modules.users)){
+     var localByEmail={};DB.users.forEach(function(x){if(x.email)localByEmail[x.email.toLowerCase()]=x});
+     DB.users.forEach(function(x){var local=localByEmail[String(x.email||"").toLowerCase()];
+      if(local)["localPassSalt","localPassIter","localPassHash","passHash"].forEach(function(k){
+       if(local[k]!=null)x[k]=local[k]})})}
    if(keepUsers){DB.users=keepUsers;
      addConflicts([{module:"users",id:"",note:"Drive master had no users — local users kept to avoid lockout"}])}
    if(data.settings&&data.settings.profile){DB.profile=data.settings.profile;
@@ -1953,12 +2224,12 @@ function downloadMaster(){
    go("settings")})}
 var lastAutoSnapshot=0;
 function maybeSnapshotBefore(reason){var s=syncCfg();
- if(!syncConfigured()||isViewer()||navigator.onLine===false)return;
+ if(!syncConfigured()||!isAdmin()||navigator.onLine===false)return;
  if(Date.now()-lastAutoSnapshot<600000)return;lastAutoSnapshot=Date.now();
  syncPost("snapshot",{}).then(function(data){s.lastSnapshot=(data.path||"")+" · "+nowStr()+" ("+reason+")";save();updateSyncPill()})
  .catch(function(){})}
-function snapshotNow(){if(!syncConfigured()){toast("Not connected");return}
- if(isViewer()){toast("Viewer devices are download-only");return}
+function snapshotNow(){if(!syncConfigured()){toast("Not connected — sign in online");return}
+ if(!isAdmin()){toast("Only an Administrator can take a Drive snapshot");return}
  syncBusy=true;updateSyncPill();
  syncPost("snapshot",{}).then(function(data){syncBusy=false;
    syncCfg().lastSnapshot=(data.path||"")+" · "+nowStr();
@@ -1968,12 +2239,14 @@ function snapshotNow(){if(!syncConfigured()){toast("Not connected");return}
   }).catch(function(err){syncBusy=false;setSyncError(String(err&&err.message||err));
    save();updateSyncPill();toast("Snapshot failed: "+String(err&&err.message||err));
    go("settings")})}
-function disconnectSync(){if(!confirm("Disconnect Google Drive Sync on this device? Local data stays."))return;
- var s=syncCfg();s.url="";s.key="";s.connected=false;s.auto=false;
+function disconnectSync(){if(!confirm("Disconnect Google Drive Sync on this device? Local data stays. You can reconnect by signing in online."))return;
+ var s=syncCfg();
+ if(s.token&&navigator.onLine!==false)apiPost("revokeSync",{syncToken:s.token}).catch(function(){});
+ s.token="";s.tokenExpiresAt="";s.legacyKey="";s.connected=false;s.auto=false;
  s.folderName="";s.folderId="";s.folderUrl="";s.sheetUrl="";
  s.lastSync="";s.lastSyncISO="";s.lastError="";s.firstConnectDone=false;
  audit("Disconnect","Drive Sync","","");save();updateSyncPill();
- toast("Disconnected");go("settings")}
+ toast("Disconnected — sign in online to reconnect");go("settings")}
 function saveSyncPrefs(){readSyncFields();save();updateSyncPill();
  toast("Sync settings saved"+(syncConfigured()?"":" — not connected yet"));
  if(syncCfg().auto&&syncCfg().dirty)scheduleAutoSync()}
@@ -1988,46 +2261,49 @@ function copyAppsScript(){
   if(ta){ta.focus();ta.select();
    try{if(document.execCommand("copy")){toast("Apps Script code copied ✓");return}}catch(e){}}
   fallback()}}
-function settingsSync(){var s=syncCfg();
+function settingsSync(){var s=syncCfg(),u=me();
  var steps=[
   "Open script.google.com → New project. Name it “NIIT IMS Drive Sync”.",
   "Delete the sample code, then tap “Copy Apps Script code” below and paste it in the editor.",
-  "In the code, change SYNC_KEY = 'CHANGE-THIS-KEY' to your own secret key. Every device needs the same key. Also set REQUEST_KEY in the deployed script to the value matching this app build (administrator only — it lets new phones send account requests; never share it in a public repo).",
-  "Optional — use your existing Drive folder as master: in the code set FOLDER_ID to the ID from your folder link, the part after /folders/ (e.g. drive.google.com/drive/folders/THIS_ID). Leave FOLDER_ID = '' to auto-create/find the “NIIT IMS Data” folder instead.",
+  "Optional — use your existing Drive folder as master: in the deployed code set FOLDER_ID to the ID from your folder link, the part after /folders/. Leave FOLDER_ID = '' to auto-create/find the “NIIT IMS Data” folder instead. There is no sync key to set or share.",
   "Deploy → New deployment → Web app. Execute as: Me. Who has access: Anyone. Deploy and approve the Google permission screen (your own script).",
-  "Copy the Web app URL (ends with /exec).",
   "Optional daily backup: in the editor select setupDailyBackup → Run once, approve.",
-  "Paste the Web App URL + Sync Key below, set Device name, tap Connect & Test.",
-  "First device with real data: Upload as master or Merge. Other devices: Download Drive master or Merge.",
+  "Devices connect by signing in with an approved account — each device gets its own secure sync token automatically. Administrator approval is the only step for a new user.",
   "Turn Auto-sync ON on each device. Header pill shows Synced ✓ / changes waiting."];
  var conflicts=(s.conflicts||[]).slice(0,20).map(function(c){
    return '<div class="act-row"><div><b>'+esc(c.module)+'</b> '+esc(c.note||("record "+c.id))+
     '<br><small>kept '+esc(c.keptUpdatedAt||"—")+' · dropped '+esc(c.droppedUpdatedAt||"—")+'</small></div><small>'+esc(c.at)+"</small></div>"}).join("")
   ||'<p style="color:var(--mut)">No conflicts recorded.</p>';
+ var accountLine=u?("<b>"+esc(u.fullName)+"</b> · "+esc(u.email)+" · "+esc(u.role)+"<br>"+
+   (s.token?"This device is connected with its own secure token"+(s.tokenExpiresAt?" (expires "+esc(String(s.tokenExpiresAt).slice(0,10))+")":"")+"."
+    :s.legacyKey?"Security upgrade pending on the server — sign in online after the upgrade to get this device's token."
+    :"Not connected — sign out and sign in online to connect this device."))
+  :"Not signed in.";
  return '<div class="card" style="margin-bottom:16px"><h3>☁️ Google Drive Sync</h3>'+
  '<p style="color:var(--mut);line-height:1.65;margin-bottom:14px">All devices share one master copy in your Google Drive folder '+
  '<b>NIIT IMS Data</b>, with a read-only <b>NIIT IMS Mirror</b> spreadsheet and <b>backup/</b> snapshots. '+
  'Works offline — changes queue on this device and sync when internet returns. '+
+ 'No sync key to share: approved users sign in and this device connects automatically. '+
  (isViewer()?"<b>Viewer role: this device only downloads, never uploads.</b>":"")+"</p>"+
- '<div class="grid2" style="margin-bottom:16px"><div class="summary"><small style="color:var(--mut);font-weight:700">STATUS</small><br><b id="syncStatusLine">'+
-  esc(syncStatusText())+'</b>'+(s.lastSync?'<br><small>Last sync: '+esc(s.lastSync)+"</small>":"")+
+ '<div class="grid2" style="margin-bottom:16px"><div class="summary"><small style="color:var(--mut);font-weight:700">ACCOUNT SYNC</small><br>'+accountLine+
+  '<br><small>Status: </small><b id="syncStatusLine">'+esc(syncStatusText())+"</b>"+
+  (s.lastSync?'<br><small>Last sync: '+esc(s.lastSync)+"</small>":"")+
   (s.lastSnapshot?'<br><small>Last snapshot: '+esc(s.lastSnapshot)+"</small>":"")+"</div>"+
  '<div class="summary"><small style="color:var(--mut);font-weight:700">GOOGLE DRIVE</small><br>'+
   (s.connected?("<b>"+esc(s.folderName||"NIIT IMS Data")+"</b>"+
    (s.folderUrl?'<br><a href="'+esc(s.folderUrl)+'" target="_blank" rel="noopener">Open Drive folder</a>':"")+
    (s.sheetUrl?'<br><a href="'+esc(s.sheetUrl)+'" target="_blank" rel="noopener">Open Sheets mirror</a>':""))
-  :"Not connected — complete the setup steps below.")+"</div></div>"+
+  :"Folder links appear after Connect &amp; Test / Sync Now.")+"</div></div>"+
  '<div class="form-grid">'+
- '<div class="fld full"><label>Web App URL</label><input id="sy_url" placeholder="https://script.google.com/macros/s/…/exec" value="'+esc(s.url)+'" onchange="readSyncFields();save();updateSyncPill()"></div>'+
- '<div class="fld"><label>Sync Key</label><input id="sy_key" type="password" placeholder="Your secret key from the script" value="'+esc(s.key)+'" onchange="readSyncFields();save();updateSyncPill()"></div>'+
- '<div class="fld"><label>Device name</label><input id="sy_device" placeholder="e.g. Store tablet" value="'+esc(s.deviceName)+'" onchange="readSyncFields();save();updateSyncPill()"></div></div>'+
+ '<div class="fld"><label>Device name</label><input id="sy_device" placeholder="e.g. Store tablet" value="'+esc(s.deviceName)+'" onchange="readSyncFields();save();updateSyncPill()"></div>'+
+ '<details class="adv"><summary>Advanced — Web App URL</summary><div class="fld full"><label>Web App URL</label><input id="sy_url" placeholder="https://script.google.com/macros/s/…/exec" value="'+esc(s.url)+'" onchange="readSyncFields();save();updateSyncPill()"></div></details></div>'+
  switchRow("sy_auto","Auto-sync","Sync on save, on open, and check every 60 seconds (online only).",s.auto).replace('id="sy_auto"','id="sy_auto" onchange="saveSyncPrefs()"')+
  '<div style="display:flex;gap:11px;flex-wrap:wrap;margin-top:16px">'+
  '<button class="btn primary" onclick="connectSync()">🔗 Connect &amp; Test</button>'+
  '<button class="btn" onclick="readSyncFields();save();syncNow(false)">↻ Sync Now</button>'+
- '<button class="btn" onclick="snapshotNow()">💾 Snapshot Now</button>'+
+ (isAdmin()?'<button class="btn" onclick="snapshotNow()">💾 Snapshot Now</button>':"")+
  '<button class="btn ghost" onclick="saveSyncPrefs()">Save settings</button>'+
- (syncConfigured()?'<button class="btn danger" onclick="disconnectSync()">Disconnect</button>':"")+
+ (s.token||s.legacyKey?'<button class="btn danger" onclick="disconnectSync()">Disconnect this device</button>':"")+
  "</div></div>"+
  '<div class="card" style="margin-bottom:16px"><h3>Setup (one time, ~5 minutes)</h3>'+
  '<ol style="line-height:1.75;color:var(--mut);padding-left:22px;margin:0 0 14px">'+
@@ -2038,17 +2314,20 @@ function settingsSync(){var s=syncCfg();
  '<details class="adv"><summary>View Apps Script code</summary>'+
  '<textarea id="appsScriptCode" readonly rows="14" style="width:100%;font-family:monospace;font-size:12px;border:1.5px solid var(--line);border-radius:11px;padding:12px">'+
  esc(APPS_SCRIPT_CODE)+"</textarea></details>"+
- '<p style="color:var(--mut);line-height:1.65;margin-top:12px">Anyone with the URL + key can sync — keep the key private. '+
- 'To revoke devices, change SYNC_KEY in the script and redeploy. Same record edited on two devices: latest save wins and the conflict is logged below.</p></div>'+
+ '<p style="color:var(--mut);line-height:1.65;margin-top:12px">Each device has its own token (90-day expiry). '+
+ 'To revoke a device, use Disconnect on that device, reset the user password, or set the account Inactive. '+
+ 'Same record edited on two devices: latest save wins and the conflict is logged below.</p></div>'+
  '<div class="card"><h3>Conflict log</h3>'+conflicts+"</div>"}
 setInterval(function(){var s=DB.sync;
- if(s&&s.auto&&syncConfigured()&&me()&&navigator.onLine!==false&&!syncBusy)syncNow(true)},60000);
+ if(s&&s.auto&&(s.token||s.legacyKey)&&me()&&navigator.onLine!==false&&!syncBusy)syncNow(true)},60000);
 window.addEventListener("online",function(){updateSyncPill();flushPendingRequests();
  if(syncCfg().auto&&syncCfg().dirty)scheduleAutoSync()});
 window.addEventListener("offline",function(){updateSyncPill()});
 
 /* ================= Init ================= */
-if(me()&&me().status==="Active")enterApp();else{DB.session=null;renderAuth()}
+if(me()&&me().status==="Active"&&!(DB.sync&&DB.sync.needsRelogin))enterApp();
+else{DB.session=null;renderAuth();
+ if(DB.sync&&DB.sync.needsRelogin)authMsg(false,"Security upgraded — sign in again online. Your local data and waiting changes are safe.")}
 updateSyncPill();flushPendingRequests();
 
 

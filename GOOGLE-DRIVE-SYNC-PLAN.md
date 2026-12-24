@@ -81,3 +81,7 @@ Phase 5 — Testing before daily use
 - Someone deletes Drive folder → daily snapshots + local copy on each device can re-upload master.
 - Wrong Google account connected → app shows connected email + folder name, admin confirms before first sync; folder ID locked in Settings.
 - Phone lost → remove its Drive access, change app passwords; data stays in Drive.
+
+
+## Protocol V2 security pass (24 Dec 2026)
+Shared Sync Key / request key / default admin removed. Per-device tokens, PBKDF2 password proofs, server-derived role/permissions, Administrator-only users/audit with secrets stripped. Current protocol: DRIVE-SYNC-PROTOCOL.md; setup: DRIVE-SYNC-SETUP-GUIDE.md. Earlier key-based sections above are historical.
