@@ -94,9 +94,22 @@ body.collapsed #nav button span,body.collapsed .brand div,body.collapsed .side-u
 .donut-wrap{display:flex;align-items:center;gap:22px}
 .legend{display:flex;flex-direction:column;gap:9px;font-size:14px}
 .legend i{width:12px;height:12px;border-radius:4px;display:inline-block;margin-right:8px}
-.insight{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);align-items:flex-start}
-.insight:last-child{border:0}.insight .dot{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex:none;font-size:16px}
-.insight b{display:block}.insight small{color:var(--mut);line-height:1.45}
+.insight{display:flex;gap:12px;padding:12px 8px;border:0;border-bottom:1px solid var(--line);align-items:flex-start;width:100%;background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer;border-radius:10px;transition:.18s}
+.insight:last-child{border-bottom:0}.insight:hover{background:#f0f6ff}.insight:active{background:#e3eeff;transform:scale(.995)}
+.insight:focus-visible{outline:3px solid rgba(47,123,246,.35);outline-offset:2px}
+.insight .dot{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex:none;font-size:16px}
+.insight-text{flex:1;min-width:0}.insight b{display:block}.insight small{color:var(--mut);line-height:1.45}
+.insight-chev{flex:none;color:var(--mut);font-size:24px;line-height:1;margin-top:3px;font-weight:700}
+.insight-options{display:flex;flex-wrap:wrap;gap:9px;margin-bottom:14px}
+.insight-list{border:1px solid var(--line);border-radius:13px;overflow-y:auto;max-height:min(46dvh,430px);-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.insight-row{display:flex;gap:12px;align-items:flex-start;padding:13px 14px;border-bottom:1px solid var(--line)}
+.insight-row:last-child{border-bottom:0}.insight-row:hover{background:#f6faff}
+.insight-main{flex:1;min-width:0}.insight-main b{display:block;overflow-wrap:anywhere}
+.insight-meta{color:var(--mut);font-size:13px;line-height:1.5;margin-top:2px;overflow-wrap:anywhere}
+.insight-row-actions{display:flex;flex-wrap:wrap;gap:7px;justify-content:flex-end;flex:none;max-width:46%}
+.insight-empty{text-align:center;padding:34px 18px;color:var(--mut);line-height:1.55}
+.insight-empty b{color:var(--ink);display:block;font-size:16px;margin-bottom:4px}
+@media(max-width:560px){.insight-row{flex-direction:column}.insight-row-actions{justify-content:flex-start;max-width:none}.insight-options .btn{flex:1 1 auto}}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
 .chip{border:1.5px solid var(--line);background:#f4f8ff;color:var(--navy);font-weight:700;padding:8px 14px;border-radius:999px;transition:.2s}
 .chip:hover{border-color:var(--blue2);transform:translateY(-1px)}
@@ -717,11 +730,11 @@ function viewOverview(){
   '<text x="70" y="86" text-anchor="middle" font-size="11" fill="#64748f">total assets</text></svg>';
  var pendUsers=L("users").filter(function(u){return u.status==="Pending"}).length;
  var insights=[
-  ["⚠️","#fff3d9",mism+" mismatched PC/LED pair"+(mism===1?"":"s"),"PC and LCD registration suffixes differ in active issues."],
-  ["📦","#fdecec",low.length+" low-stock item"+(low.length===1?"":"s"),low.length?low.slice(0,3).map(function(s){return esc(s.itemName)+" ("+esc(s.quantity)+")"}).join(", "):"All stock levels are healthy."],
-  ["🛡️","#e3eeff",warrantySoon().length+" warranty expiring soon","Within the next "+(DB.alerts.warrantyDays||30)+" days."],
-  ["⏰","#efe7ff",overdueDist().length+" overdue return"+(overdueDist().length===1?"":"s"),"Issued equipment past its return date."],
-  ["👤","#e5f7ec",pendUsers+" pending account request"+(pendUsers===1?"":"s"),pendUsers?"Approve from Settings → Users & Roles.":"No account requests waiting."]];
+  ["⚠️","#fff3d9",mism+" mismatched PC/LED pair"+(mism===1?"":"s"),"PC and LCD registration suffixes differ in active issues.","mismatch"],
+  ["📦","#fdecec",low.length+" low-stock item"+(low.length===1?"":"s"),low.length?low.slice(0,3).map(function(s){return esc(s.itemName)+" ("+esc(s.quantity)+")"}).join(", "):"All stock levels are healthy.","lowstock"],
+  ["🛡️","#e3eeff",warrantySoon().length+" warranty expiring soon","Within the next "+(DB.alerts.warrantyDays||30)+" days.","warranty"],
+  ["⏰","#efe7ff",overdueDist().length+" overdue return"+(overdueDist().length===1?"":"s"),"Issued equipment past its return date.","overdue"],
+  ["👤","#e5f7ec",pendUsers+" pending account request"+(pendUsers===1?"":"s"),pendUsers?"Tap to review and approve requests.":"No account requests waiting.","pending"]];
  var quick="";
  if(can("assets","create"))quick+='<button class="btn primary" onclick="openAddAsset()">＋ Add asset</button>';
  if(can("stock","create"))quick+='<button class="btn" onclick="go(\'stock\');openRegForm(\'stock\')">⇄ Add stock</button>';
@@ -733,12 +746,162 @@ function viewOverview(){
  '<div class="kpis stagger">'+kpis.map(function(k){return '<div class="card kpi" style="--ac:'+k[3]+'" onclick="goFromOverview(\''+k[4]+'\',\''+(k[5]||"")+'\')"><div class="lab"><span>'+k[0]+'</span></div><div class="num">'+k[1]+'</div><div class="sub">'+k[2]+"</div></div>"}).join("")+"</div>"+
  '<div class="grid2"><div class="card"><h3>Asset availability</h3><div class="donut-wrap">'+donut+
   '<div class="legend"><span><i style="background:#22c55e"></i>Available — <b>'+avail+'</b></span><span><i style="background:#2f7bf6"></i>Issued — <b>'+issued+'</b></span><span><i style="background:#f59e0b"></i>Maintenance / retired — <b>'+other+"</b></span></div></div></div>"+
- '<div class="card"><h3>✨ Smart Insights</h3>'+insights.map(function(i){return '<div class="insight"><div class="dot" style="background:'+i[1]+'">'+i[0]+"</div><div><b>"+i[2]+"</b><small>"+i[3]+"</small></div></div>"}).join("")+"</div></div>"+
+ '<div class="card"><h3>✨ Smart Insights</h3>'+insights.map(function(i){return '<button type="button" class="insight" data-insight="'+i[4]+'" aria-label="Open '+esc(i[2])+'" onclick="openInsight(\''+i[4]+'\')"><span class="dot" style="background:'+i[1]+'">'+i[0]+'</span><span class="insight-text"><b>'+i[2]+"</b><small>"+i[3]+'</small></span><span class="insight-chev" aria-hidden="true">›</span></button>'}).join("")+"</div></div>"+
  '<div class="grid2"><div class="card"><h3>Ask Smart Insights</h3>'+
   '<div class="chips"><button class="chip" onclick="askInsight(\'mismatch\')">Mismatch check</button><button class="chip" onclick="askInsight(\'low stock\')">Low-stock check</button><button class="chip" onclick="askInsight(\'available\')">Availability check</button><button class="chip" onclick="askInsight(\'warranty\')">Warranty check</button><button class="chip" onclick="askInsight(\'overdue\')">Overdue check</button></div>'+
   '<div class="ask-row"><input id="askBox" placeholder="Ask e.g. how many PCs are available?" onkeydown="if(event.key===\'Enter\')askInsight()"><button class="btn primary" onclick="askInsight()">Analyse</button></div>'+
   '<div class="answer" id="askAnswer"></div></div>'+
  '<div class="card"><h3>Recent activity</h3>'+recent+"</div></div>";
+}
+/* Smart Insight detail popups (rows only; Ask Smart Insights unchanged) */
+function insightDays(v){if(!v)return null;var d=new Date(String(v).slice(0,10)+"T00:00:00Z"),t=new Date(today()+"T00:00:00Z");
+ if(isNaN(d)||isNaN(t))return null;return Math.round((d-t)/864e5)}
+function insightDate(v){return v?String(v).slice(0,10):"—"}
+function insightRow(title,meta,actions){
+ return '<div class="insight-row"><div class="insight-main"><b>'+esc(title)+'</b>'+
+  (meta?'<div class="insight-meta">'+meta+"</div>":"")+"</div>"+
+  (actions?'<div class="insight-row-actions">'+actions+"</div>":"")+"</div>"}
+function insightList(rows,emptyTitle,emptyMsg){
+ return '<div class="insight-list">'+(rows.length?rows.join(""):
+  '<div class="insight-empty"><b>'+esc(emptyTitle)+"</b>"+esc(emptyMsg)+"</div>")+"</div>"}
+function insightShell(title,sub,options,body){
+ openModal(title,sub,(options?'<div class="insight-options">'+options+"</div>":"")+body+
+  '<div class="modal-foot"><button type="button" class="btn ghost" style="margin-right:auto" onclick="closeInsight()">‹ Back to Overview</button>'+
+  '<button type="button" class="btn primary" onclick="closeInsight()">Close</button></div>',true)}
+function closeInsight(){closeModal();returnTo=null;go("overview",true)}
+function insightNoPermission(title,moduleLabel){
+ insightShell(title,"", "",insightList([],"No access","You do not have permission to view "+moduleLabel+"."))}
+function insightGo(s,tab,settings){closeModal();returnTo="overview";
+ if(tab)assetTab=tab;if(settings)settingsTab=settings;go(s,false,true)}
+function insightViewMismatches(){var st=rs("distribution");st.mismatchOnly=true;st.q="";st.page=1;insightGo("distribution")}
+function insightViewDistribution(){var st=rs("distribution");st.mismatchOnly=false;st.q="";st.page=1;insightGo("distribution")}
+function insightReturn(){insightGo("distribution");openReturnWizard()}
+function insightIssue(){insightGo("distribution");openIssueWizard()}
+function insightDistEdit(id){insightGo("distribution");openDistEdit(id)}
+function insightPrintReceipt(id){insightGo("distribution");printReceipt(id)}
+function insightDistActions(d){var h="";
+ if(can("distribution","edit"))h+='<button type="button" class="btn sm" onclick="insightDistEdit(\''+d.id+'\')">✏️ Edit</button>';
+ if(can("distribution","view"))h+='<button type="button" class="btn sm ghost" onclick="insightPrintReceipt(\''+d.id+'\')">🖨️ Print receipt</button>';
+ return h}
+function insightViewStock(){insightGo("stock")}
+function insightAddStock(){insightGo("stock");openRegForm("stock")}
+function insightEditStock(id){insightGo("stock");openRegForm("stock",id)}
+function insightNewProcurement(){insightGo("procurement");openRegForm("procurement")}
+function insightExportStock(){if(!can("stock","view")){toast("You do not have permission to view Stock Ledger");return}
+ var st=rs("stock");st.q="";st.page=1;exportCSV("stock")}
+function insightViewAssets(tab){insightGo("assets",tab)}
+function insightAssetDetails(coll,id){insightGo("assets",coll);openDetails(coll,id)}
+function insightLogMaintenance(reg,type){insightGo("maintenance");openRegForm("maintenance");
+ if(reg){var a=document.getElementById("ff_assetReg"),t=document.getElementById("ff_assetType");
+  if(a)a.value=reg;if(t)t.value=type==="LCD"?"LED / Display":"PC"}}
+function insightLogMaintenanceById(coll,id,type){var a=L(coll).filter(function(x){return x.id===id})[0];
+ insightLogMaintenance(a?a.regNo:"",type)}
+function insightReports(){insightGo("reports")}
+function insightViewUsers(){var st=rs("users");
+ st.q=L("users").some(function(u){return u.status==="Pending"})?"Pending":"";st.page=1;
+ insightGo("settings",null,"users")}
+function insightEditUser(id){insightGo("settings",null,"users");openUserForm(id)}
+function insightApproveUser(id){var u=L("users").filter(function(x){return x.id===id})[0];
+ if(!me()||me().role!=="Administrator"||!can("settings","edit")){toast("Only an Administrator can approve account requests");return}
+ if(!u||u.status!=="Pending")return;
+ if(!confirm("Approve account for "+u.fullName+" ("+u.email+") as "+u.role+"?"))return;
+ u.status="Active";
+ if(!u.permissions)u.permissions=JSON.parse(JSON.stringify(ROLE_PRESETS[u.role]||ROLE_PRESETS.Viewer));
+ touchRecord(u);audit("Approve account","Settings",u.email,"Role: "+u.role);
+ save();toast("Account approved: "+u.fullName);go("overview",true);openInsight("pending")}
+function insightRejectUser(id){var u=L("users").filter(function(x){return x.id===id})[0];
+ if(!me()||me().role!=="Administrator"||!can("settings","edit")){toast("Only an Administrator can reject account requests");return}
+ if(!u||u.status!=="Pending")return;
+ if(!confirm("Reject account request from "+u.fullName+" ("+u.email+")? The account will be set Inactive and cannot sign in."))return;
+ u.status="Inactive";touchRecord(u);audit("Reject account","Settings",u.email,"Role requested: "+u.role);
+ save();toast("Account request rejected: "+u.fullName);go("overview",true);openInsight("pending")}
+function warrantyInsightItems(){var days=DB.alerts.warrantyDays||30,lim=new Date(Date.now()+days*864e5),out=[];
+ [["pcs","PC"],["leds","LCD"]].forEach(function(p){L(p[0]).forEach(function(a){
+  if(!a.warrantyExpiry)return;var d=new Date(a.warrantyExpiry);
+  if(d>=new Date(today())&&d<=lim)out.push({asset:a,coll:p[0],type:p[1]})})});
+ return out.sort(function(x,y){return String(x.asset.warrantyExpiry).localeCompare(String(y.asset.warrantyExpiry))})}
+function openInsight(kind){
+ if(kind==="mismatch"){
+  if(!can("distribution","view"))return insightNoPermission("Mismatched PC/LED pairs","Distribution");
+  var mism=activeDist().filter(isMismatch);
+  var opts='<button type="button" class="btn primary" onclick="insightViewMismatches()">View mismatches in Distribution</button>';
+  if(can("distribution","create"))opts+='<button type="button" class="btn" onclick="insightReturn()">↩ Return equipment</button>'+
+   '<button type="button" class="btn" onclick="insightIssue()">↗ Issue equipment</button>';
+  insightShell("Mismatched PC/LED pairs",mism.length+" active issue"+(mism.length===1?"":"s")+" with different PC/LCD suffixes",opts,
+   insightList(mism.map(function(d){
+    return insightRow(d.pcReg+" + "+d.lcdReg,
+     esc("Issued to: "+(d.issuedTo||"—")+" · Location: "+(d.location||"—")+(d.deskNo?" · Desk: "+d.deskNo:"")+
+      " · Issue date: "+insightDate(d.issueDate)+" · Status: "+(d.status||"—")),
+     insightDistActions(d))}),
+    "No mismatched pairs","All active PC/LED pairs have matching registration suffixes. ✓"));
+  return}
+ if(kind==="lowstock"){
+  if(!can("stock","view"))return insightNoPermission("Low-stock items","Stock Ledger");
+  var low=lowStockItems();
+  var opts2='<button type="button" class="btn primary" onclick="insightViewStock()">View Stock Ledger</button>';
+  if(can("stock","create"))opts2+='<button type="button" class="btn" onclick="insightAddStock()">＋ Add stock</button>';
+  if(can("procurement","create"))opts2+='<button type="button" class="btn" onclick="insightNewProcurement()">🛒 New procurement request</button>';
+  opts2+='<button type="button" class="btn ghost" onclick="insightExportStock()">⬇ Export stock</button>';
+  insightShell("Low-stock items",low.length+" item"+(low.length===1?"":"s")+" at or below reorder level",opts2,
+   insightList(low.map(function(s){
+    var act=can("stock","edit")?'<button type="button" class="btn sm" onclick="insightEditStock(\''+s.id+'\')">✏️ Edit</button>':"";
+    return insightRow(s.itemName||s.sku||"Stock item",
+     esc("Qty: "+(s.quantity===""||s.quantity==null?"—":s.quantity)+" · Reorder level: "+
+      (s.reorderLevel===""||s.reorderLevel==null?"—":s.reorderLevel)+
+      (s.sku?" · SKU: "+s.sku:"")+(s.supplier?" · Supplier: "+s.supplier:"")+
+      (s.location?" · Location: "+s.location:"")+" · Status: "+(s.status||"—")),act)}),
+    "No low-stock items","All stock levels are healthy. ✓"));
+  return}
+ if(kind==="warranty"){
+  if(!can("assets","view"))return insightNoPermission("Warranty expiring soon","Assets");
+  var items=warrantyInsightItems(),days=DB.alerts.warrantyDays||30;
+  var opts3='<button type="button" class="btn primary" onclick="insightViewAssets(\'pcs\')">View PCs</button>'+
+   '<button type="button" class="btn" onclick="insightViewAssets(\'leds\')">View LCDs</button>';
+  if(can("maintenance","create"))opts3+='<button type="button" class="btn" onclick="insightLogMaintenance()">⚙ Log maintenance</button>';
+  if(can("reports","view"))opts3+='<button type="button" class="btn ghost" onclick="insightReports()">📊 Reports</button>';
+  insightShell("Warranty expiring soon",items.length+" asset"+(items.length===1?"":"s")+" within the next "+days+" days",opts3,
+   insightList(items.map(function(x){var a=x.asset,left=insightDays(a.warrantyExpiry);
+    var act='<button type="button" class="btn sm" onclick="insightAssetDetails(\''+x.coll+"','"+a.id+'\')">👁️ Details</button>';
+    if(can("maintenance","create"))act+='<button type="button" class="btn sm ghost" onclick="insightLogMaintenanceById(\''+x.coll+"','"+a.id+"','"+x.type+'\')">⚙ Log maintenance</button>';
+    return insightRow(a.regNo+" · "+x.type,
+     esc(((a.brand||"")+" "+(a.model||"")).trim()+" · Warranty expiry: "+insightDate(a.warrantyExpiry)+
+      (left===null?"":" · "+left+" day"+(left===1?"":"s")+" left")+
+      (a.location?" · Location: "+a.location:"")),act)}),
+    "No warranties expiring soon","No PC or LCD warranty expires within the next "+days+" days. ✓"));
+  return}
+ if(kind==="overdue"){
+  if(!can("distribution","view"))return insightNoPermission("Overdue returns","Distribution");
+  var overdue=overdueDist().slice().sort(function(a,b){
+   return String(a.returnDate||"9999-12-31").localeCompare(String(b.returnDate||"9999-12-31"))});
+  var opts4='<button type="button" class="btn primary" onclick="insightViewDistribution()">View Distribution</button>';
+  if(can("distribution","create"))opts4+='<button type="button" class="btn" onclick="insightReturn()">↩ Return equipment</button>';
+  insightShell("Overdue returns",overdue.length+" issued set"+(overdue.length===1?"":"s")+" past return date",opts4,
+   insightList(overdue.map(function(d){var late=insightDays(d.returnDate);
+    return insightRow(d.pcReg+" + "+d.lcdReg,
+     esc("Issued to: "+(d.issuedTo||"—")+" · Location: "+(d.location||"—")+(d.deskNo?" · Desk: "+d.deskNo:"")+
+      " · Due: "+insightDate(d.returnDate)+
+      (late!==null&&late<0?" · "+Math.abs(late)+" day"+(Math.abs(late)===1?"":"s")+" overdue":"")+
+      " · Status: "+(d.status||"—")),insightDistActions(d))}),
+    "No overdue returns","No issued equipment is past its return date. ✓"));
+  return}
+ if(kind==="pending"){
+  if(!me()||me().role!=="Administrator")
+   return insightShell("Pending account requests","","",
+    insightList([],"Administrator only","Only an Administrator can review pending account requests."));
+  var pend=L("users").filter(function(u){return u.status==="Pending"})
+   .sort(function(a,b){return String(a.createdAt||"").localeCompare(String(b.createdAt||""))});
+  var opts5=can("settings","view")?'<button type="button" class="btn primary" onclick="insightViewUsers()">View Users &amp; Roles</button>':"";
+  insightShell("Pending account requests",pend.length+" request"+(pend.length===1?"":"s")+" waiting for approval",opts5,
+   insightList(pend.map(function(u){var act="";
+    if(can("settings","edit"))act='<button type="button" class="btn sm primary" onclick="insightApproveUser(\''+u.id+'\')">✓ Approve</button>'+
+     '<button type="button" class="btn sm danger" onclick="insightRejectUser(\''+u.id+'\')">Reject</button>'+
+     '<button type="button" class="btn sm ghost" onclick="insightEditUser(\''+u.id+'\')">✏️ Edit</button>';
+    return insightRow(u.fullName||u.email,
+     esc((u.email||"—")+" · Department: "+(u.department||"—")+" · Requested role: "+(u.role||"—")+
+      " · Requested: "+insightDate(u.createdAt||u.updatedOn)+
+      (u.designation?" · Designation: "+u.designation:"")+(u.employeeId?" · ID: "+u.employeeId:"")),act)}),
+    "No pending account requests","No account requests are waiting for approval. ✓"));
+  return}
 }
 function askInsight(preset){
  var q=(preset||document.getElementById("askBox").value||"").toLowerCase();
