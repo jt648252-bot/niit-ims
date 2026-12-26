@@ -1578,7 +1578,7 @@ function validateAssetChoice(coll,value,allowValue){var v=String(value||"").trim
  var hit=all.filter(function(a){return String(a.regNo||"").toLowerCase()===v.toLowerCase()})[0];
  if(hit&&assetAvailableForDistribution(hit))return{ok:true,reg:hit.regNo};
  if(hit)return{ok:false,reg:hit.regNo,unavailable:true};
- return{ok:false,reg:v}}
+ return{ok:true,reg:v}} /* typed entry accepted, dropdown selection also accepted */
 
 function openDistEdit(id){var d=DB.distribution.filter(function(x){return x.id===id})[0];if(!d)return;
  openModal("Edit Distribution","",
@@ -1601,8 +1601,8 @@ function openDistEdit(id){var d=DB.distribution.filter(function(x){return x.id==
 function saveDistEdit(ev,id){ev.preventDefault();var d=DB.distribution.filter(function(x){return x.id===id})[0];if(!d)return false;
  var pcV=validateAssetChoice("pcs",document.getElementById("de_pc").value,d.pcReg);
  var lcdV=validateAssetChoice("leds",document.getElementById("de_lcd").value,d.lcdReg);
- if(!pcV.ok){toast(pcV.unavailable?"That PC is already issued or not available — select an available PC":"Select a PC from the dropdown list");return false}
- if(!lcdV.ok){toast(lcdV.unavailable?"That LCD is already issued or not available — select an available LCD":"Select an LCD from the dropdown list");return false}
+ if(!pcV.ok){toast(pcV.unavailable?"That PC is already issued or not available — select an available PC":"Enter or select a PC Reg No");return false}
+ if(!lcdV.ok){toast(lcdV.unavailable?"That LCD is already issued or not available — select an available LCD":"Enter or select an LCD Reg No");return false}
  d.pcReg=pcV.reg;d.lcdReg=lcdV.reg;
  d.issuedTo=document.getElementById("de_to").value.trim();d.type=document.getElementById("de_type").value;
  d.location=document.getElementById("de_loc").value.trim();d.deskNo=document.getElementById("de_desk").value.trim();
@@ -1655,8 +1655,8 @@ function issueNext(){
  if(wiz.step===1){var pcV=validateAssetChoice("pcs",document.getElementById("wizPc").value);
   var lcdV=validateAssetChoice("leds",document.getElementById("wizLcd").value);
   if(!pcV.reg||!lcdV.reg){toast("Select both PC and LCD registration numbers");return}
-  if(!pcV.ok){toast(pcV.unavailable?"That PC is already issued or not available — select an available PC":"Select a PC from the dropdown list");return}
-  if(!lcdV.ok){toast(lcdV.unavailable?"That LCD is already issued or not available — select an available LCD":"Select an LCD from the dropdown list");return}
+  if(!pcV.ok){toast(pcV.unavailable?"That PC is already issued or not available — select an available PC":"Enter or select a PC Reg No");return}
+  if(!lcdV.ok){toast(lcdV.unavailable?"That LCD is already issued or not available — select an available LCD":"Enter or select an LCD Reg No");return}
   wiz.pcReg=pcV.reg;wiz.lcdReg=lcdV.reg;
   document.getElementById("wizPc").value=wiz.pcReg;document.getElementById("wizLcd").value=wiz.lcdReg;
   document.getElementById("wizWarn").innerHTML=issueWarnings()}
