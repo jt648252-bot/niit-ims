@@ -80,6 +80,7 @@ function doPost(e) {
       case 'setupStatus': return json_(setupStatus_(folder));
       case 'setupAdmin': return json_(setupAdmin_(folder, req));
       case 'requestAccount': return json_(requestAccount_(folder, req));
+      case 'requestPasswordReset': return json_(requestPasswordReset_(folder, req));
       case 'loginSalt': return json_(loginSalt_(folder, req));
       case 'verifyLogin': return json_(verifyLogin_(folder, req));
       case 'ping': case 'pull': case 'push': case 'snapshot':
@@ -358,6 +359,22 @@ function requestAccount_(folder, req) {
   });
   writeModule_(folder, 'users', users);
   updateMirrorModule_(folder, 'users');
+  return { ok: true };
+}
+function requestPasswordReset_(folder, req) {
+  var email = cleanStr_(req.email, 160).toLowerCase();
+  // Always answer ok so the form never reveals whether an ID exists.
+  if (!email || !rateHit_('reset', email, 5, 3600)) return { ok: true };
+  var users = readModule_(folder, 'users');
+  var user = findUserByEmail_(users, email);
+  if (user) {
+    user.resetRequested = true;
+    user.resetRequestedAt = new Date().toISOString();
+    user.updatedAt = user.resetRequestedAt;
+    user.version = (Number(user.version) || 1) + 1;
+    writeModule_(folder, 'users', users);
+    updateMirrorModule_(folder, 'users');
+  }
   return { ok: true };
 }
 function loginSalt_(folder, req) {
@@ -655,6 +672,7 @@ function pushUsers_(folder, authUser, incoming, conflicts) {
       rec.passIter = Number(raw.newPasswordIter);
       rec.passHash = proofHash_(raw.newPasswordProof);
       rec.syncTokens = []; // password reset revokes that user's devices
+      rec.resetRequested = false; rec.resetRequestedAt = '';
     }
     byId[rec.id] = rec;
     changed = true;

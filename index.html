@@ -644,6 +644,7 @@ function renderAuth(){
   '<form onsubmit="return doSignIn(event)"><div class="fld"><label>Work email address *</label><input id="siEmail" type="email" required placeholder="name@example.com" autocomplete="username"></div>'+
   '<div class="fld"><label>Password *</label><div class="pw-wrap"><input id="siPass" type="password" required autocomplete="current-password"><button type="button" onclick="togglePw(\'siPass\',this)">Show</button></div></div>'+
   '<button class="btn primary block" type="submit">Sign in</button></form>'+
+  '<button type="button" class="btn ghost block" style="margin-top:8px" onclick="doResetRequest()">Forgot password? Request ID reset from Administrator</button>'+
   '<div class="roles-line"><b>Access roles</b><br>Administrator · Storekeeper · Procurement Officer · Technician · Viewer</div>';
  }
  a.innerHTML=
@@ -714,6 +715,13 @@ function localSignIn(u,password){
   if(u.status!=="Active"){authMsg(false,"Your account is inactive. Contact the administrator.");return true}
   finishSignIn(u,"Signed in on this device — sign in online to sync");
   return true})}
+function doResetRequest(){
+ var email=(document.getElementById("siEmail").value||"").trim().toLowerCase();
+ if(!email){authMsg(false,"Enter your work email above first, then tap Forgot password.");return}
+ authMsg(true,"Sending reset request to Administrator…");
+ apiPost("requestPasswordReset",{email:email}).then(function(){
+  authMsg(true,"Reset request sent to the Administrator. After approval/reset, sign in with the new password on any device.")
+ }).catch(function(err){authMsg(false,"Could not send — check internet and try again. "+String(err&&err.message||err))})}
 function doSignIn(ev){ev.preventDefault();
  var email=document.getElementById("siEmail").value.trim().toLowerCase(),
      pass=document.getElementById("siPass").value;
@@ -944,7 +952,7 @@ function viewOverview(){
   seg(avail,"#22c55e",0)+seg(issued,"#2f7bf6",avail/total)+seg(other,"#f59e0b",(avail+issued)/total)+
   '<text x="70" y="66" text-anchor="middle" font-size="24" font-weight="800" fill="#16233c">'+(L("pcs").length+L("leds").length)+'</text>'+
   '<text x="70" y="86" text-anchor="middle" font-size="11" fill="#64748f">total assets</text></svg>';
- var pendUsers=L("users").filter(function(u){return u.status==="Pending"}).length;
+ var pendUsers=L("users").filter(function(u){return u.status==="Pending"||u.resetRequested}).length;
  var insights=[
   ["⚠️","#fff3d9",mism+" mismatched PC/LED pair"+(mism===1?"":"s"),"PC and LCD registration suffixes differ in active issues.","mismatch"],
   ["📦","#fdecec",low.length+" low-stock item"+(low.length===1?"":"s"),low.length?low.slice(0,3).map(function(s){return esc(s.itemName)+" ("+esc(s.quantity)+")"}).join(", "):"All stock levels are healthy.","lowstock"],
@@ -1017,6 +1025,21 @@ function insightViewUsers(){var st=rs("users");
  st.q=L("users").some(function(u){return u.status==="Pending"})?"Pending":"";st.page=1;
  insightGo("settings",null,"users")}
 function insightEditUser(id){insightGo("settings",null,"users");openUserForm(id)}
+function insightActivateUser(id){var u=L("users").filter(function(x){return x.id===id})[0];if(!u)return;
+ if(!confirm("Activate ID for "+(u.fullName||u.email)+"?"))return;
+ u.status="Active";touchRecord(u);audit("Update","Settings",u.email,"Activated ID");save();
+ toast("ID activated: "+u.fullName);syncNow(true);go("overview",true);openInsight("pending")}
+function insightResetUserPassword(id){var u=L("users").filter(function(x){return x.id===id})[0];if(!u)return;
+ var np=prompt("New password for "+(u.fullName||u.email)+" (min 6 characters):","");
+ if(np===null)return;
+ if(np.length<6){toast("Password too short — minimum 6 characters");return}
+ newPasswordProof(np).then(function(pr){
+  pendingUserSecrets[u.id]={newPasswordSalt:pr.passwordSalt,newPasswordIter:pr.passwordIter,newPasswordProof:pr.passwordProof};
+  u.resetRequested=false;u.resetRequestedAt="";touchRecord(u);
+  audit("Update","Settings",u.email,"Password reset by Administrator");save();
+  toast("Password reset for "+u.fullName+" — syncing…");
+  syncNow(false).then(function(){go("overview",true);openInsight("pending")});
+ }).catch(function(err){toast(String(err&&err.message||err))})}
 function insightApproveUser(id){var u=L("users").filter(function(x){return x.id===id})[0];
  if(!me()||me().role!=="Administrator"||!can("settings","edit")){toast("Only an Administrator can approve account requests");return}
  if(!u||u.status!=="Pending")return;
@@ -1104,17 +1127,19 @@ function openInsight(kind){
   if(!me()||me().role!=="Administrator")
    return insightShell("Pending account requests","","",
     insightList([],"Administrator only","Only an Administrator can review pending account requests."));
-  var pend=L("users").filter(function(u){return u.status==="Pending"})
+  var pend=L("users").filter(function(u){return u.status==="Pending"||u.resetRequested})
    .sort(function(a,b){return String(a.createdAt||"").localeCompare(String(b.createdAt||""))});
   var opts5=can("settings","view")?'<button type="button" class="btn primary" onclick="insightViewUsers()">View Users &amp; Roles</button>':"";
   insightShell("Pending account requests",pend.length+" request"+(pend.length===1?"":"s")+" waiting for approval",opts5,
    insightList(pend.map(function(u){var act="";
-    if(can("settings","edit"))act='<button type="button" class="btn sm primary" onclick="insightApproveUser(\''+u.id+'\')">✓ Approve</button>'+
-     '<button type="button" class="btn sm danger" onclick="insightRejectUser(\''+u.id+'\')">Reject</button>'+
+    if(can("settings","edit"))act=(u.status==="Pending"?'<button type="button" class="btn sm primary" onclick="insightApproveUser(\''+u.id+'\')">✓ Approve</button>'+
+     '<button type="button" class="btn sm danger" onclick="insightRejectUser(\''+u.id+'\')">Reject</button>':"")+
+     '<button type="button" class="btn sm primary" onclick="insightResetUserPassword(\''+u.id+'\')">🔑 Reset password</button>'+
+     (u.status!=="Active"?'<button type="button" class="btn sm" onclick="insightActivateUser(\''+u.id+'\')">✓ Activate ID</button>':"")+
      '<button type="button" class="btn sm ghost" onclick="insightEditUser(\''+u.id+'\')">✏️ Edit</button>';
     return insightRow(u.fullName||u.email,
      esc((u.email||"—")+" · Department: "+(u.department||"—")+" · Requested role: "+(u.role||"—")+
-      " · Requested: "+insightDate(u.createdAt||u.updatedOn)+
+      (u.resetRequested?" · 🔑 Password reset requested: "+insightDate(u.resetRequestedAt):" · Requested: "+insightDate(u.createdAt||u.updatedOn))+
       (u.designation?" · Designation: "+u.designation:"")+(u.employeeId?" · ID: "+u.employeeId:"")),act)}),
     "No pending account requests","No account requests are waiting for approval. ✓"));
   return}
