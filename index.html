@@ -960,10 +960,10 @@ function viewOverview(){
   ["⏰","#efe7ff",overdueDist().length+" overdue return"+(overdueDist().length===1?"":"s"),"Issued equipment past its return date.","overdue"],
   ["👤","#e5f7ec",pendUsers+" pending account request"+(pendUsers===1?"":"s"),pendUsers?"Tap to review and approve requests.":"No account requests waiting.","pending"]];
  var quick="";
- if(can("assets","create"))quick+='<button class="btn primary" onclick="returnTo=\'overview\';openAddAsset()">＋ Add asset</button>';
- if(can("stock","create"))quick+='<button class="btn" onclick="returnTo=\'overview\';openRegForm(\'stock\')">⇄ Add stock</button>';
- if(can("distribution","create"))quick+='<button class="btn" onclick="returnTo=\'overview\';openIssueWizard()">↗ Issue equipment</button>';
- if(can("maintenance","create"))quick+='<button class="btn" onclick="returnTo=\'overview\';openRegForm(\'maintenance\')">⚙ Log maintenance</button>';
+ quick+='<button class="btn primary" onclick="returnTo=\'overview\';openAddAsset()">＋ Add asset</button>';
+ quick+='<button class="btn" onclick="returnTo=\'overview\';openRegForm(\'stock\')">⇄ Add stock</button>';
+ quick+='<button class="btn" onclick="returnTo=\'overview\';openIssueWizard()">↗ Issue equipment</button>';
+ quick+='<button class="btn" onclick="returnTo=\'overview\';openRegForm(\'maintenance\')">⚙ Log maintenance</button>';
  var recent=DB.audit.slice(0,6).map(function(a){return '<div class="act-row"><div><b>'+esc(a.action)+"</b> · "+esc(a.module)+(a.record?" · "+esc(a.record):"")+"<br><small>"+esc(a.user)+"</small></div><small>"+esc(a.at)+"</small></div>"}).join("")
   ||'<p style="color:var(--mut)">No activity yet. Actions you take will appear here.</p>';
  return '<div class="quick">'+quick+'</div>'+
