@@ -950,9 +950,9 @@ function viewOverview(){
   ["👤","#e5f7ec",pendUsers+" pending account request"+(pendUsers===1?"":"s"),pendUsers?"Tap to review and approve requests.":"No account requests waiting.","pending"]];
  var quick="";
  if(can("assets","create"))quick+='<button class="btn primary" onclick="returnTo=\'overview\';openAddAsset()">＋ Add asset</button>';
- if(can("stock","create"))quick+='<button class="btn" onclick="returnTo=\'overview\';go(\'stock\',false,true);openRegForm(\'stock\')">⇄ Add stock</button>';
- if(can("distribution","create"))quick+='<button class="btn" onclick="returnTo=\'overview\';go(\'distribution\',false,true);openIssueWizard()">↗ Issue equipment</button>';
- if(can("maintenance","create"))quick+='<button class="btn" onclick="returnTo=\'overview\';go(\'maintenance\',false,true);openRegForm(\'maintenance\')">⚙ Log maintenance</button>';
+ if(can("stock","create"))quick+='<button class="btn" onclick="returnTo=\'overview\';openRegForm(\'stock\')">⇄ Add stock</button>';
+ if(can("distribution","create"))quick+='<button class="btn" onclick="returnTo=\'overview\';openIssueWizard()">↗ Issue equipment</button>';
+ if(can("maintenance","create"))quick+='<button class="btn" onclick="returnTo=\'overview\';openRegForm(\'maintenance\')">⚙ Log maintenance</button>';
  var recent=DB.audit.slice(0,6).map(function(a){return '<div class="act-row"><div><b>'+esc(a.action)+"</b> · "+esc(a.module)+(a.record?" · "+esc(a.record):"")+"<br><small>"+esc(a.user)+"</small></div><small>"+esc(a.at)+"</small></div>"}).join("")
   ||'<p style="color:var(--mut)">No activity yet. Actions you take will appear here.</p>';
  return '<div class="quick">'+quick+'</div>'+
@@ -1262,7 +1262,7 @@ function openAddAsset(){openModal("Add Asset","Choose what to add.",
  '<button type="button" class="alloc asset-choice" onclick="chooseAddAsset(\'pcs\')"><span class="ac-ic">🖥️</span><span><b>Add PC</b><small>Add a new PC to the asset register</small></span></button>'+
  '<button type="button" class="alloc asset-choice" onclick="chooseAddAsset(\'leds\')"><span class="ac-ic">📺</span><span><b>Add LCD</b><small>Add a new LED / LCD display to the asset register</small></span></button>'+
  '<div class="modal-foot"><button type="button" class="btn ghost" onclick="backFromAddAsset()">‹ Back</button></div>')}
-function chooseAddAsset(key){assetTab=key;closeModal();go("assets");openRegForm(key)}
+function chooseAddAsset(key){assetTab=key;closeModal();if(returnTo!=="overview")go("assets");openRegForm(key)}
 function backFromAddAsset(){if(returnTo==="overview"&&screen!=="overview")backToOverview();else closeModal()}
 function backFromAssetForm(){if(returnTo==="overview"){backToOverview();return}closeModal();go("assets",true)}
 function openRegForm(key,id){if(key==="users")return openUserForm(id);
