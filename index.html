@@ -547,10 +547,10 @@ var MOD_LABEL={assets:"Assets",stock:"Stock Ledger",procurement:"Procurement",di
 function perms(spec){var p={};MODULES.forEach(function(m){var s=spec[m]||"";p[m]={view:s.indexOf("v")>=0,create:s.indexOf("c")>=0,edit:s.indexOf("e")>=0,del:s.indexOf("d")>=0}});return p}
 var ROLE_PRESETS={
  "Administrator":perms({assets:"vced",stock:"vced",procurement:"vced",distribution:"vced",maintenance:"vced",reports:"vced",settings:"vced"}),
- "Storekeeper":perms({assets:"vce",stock:"vced",procurement:"v",distribution:"vce",maintenance:"v",reports:"v"}),
- "Procurement Officer":perms({assets:"v",stock:"v",procurement:"vced",distribution:"v",reports:"v"}),
- "Technician":perms({assets:"v",stock:"v",distribution:"v",maintenance:"vce",reports:"v"}),
- "Viewer":perms({assets:"v",stock:"v",procurement:"v",distribution:"v",maintenance:"v",reports:"v"})
+ "Storekeeper":perms({assets:"vce",stock:"vced",procurement:"v",distribution:"vce",maintenance:"v"}),
+ "Procurement Officer":perms({assets:"v",stock:"v",procurement:"vced",distribution:"v"}),
+ "Technician":perms({assets:"v",stock:"v",distribution:"v",maintenance:"vce"}),
+ "Viewer":perms({assets:"v",stock:"v",procurement:"v",distribution:"v",maintenance:"v"})
 };
 function seedDB(){return{
  users:[], /* fresh install: no default account/password — sign in online,
@@ -570,7 +570,7 @@ function save(){try{localStorage.setItem(LS,JSON.stringify(DB))}catch(e){toast("
  if(typeof scheduleAutoSync==="function")scheduleAutoSync()}
 save();
 function me(){return L("users").filter(function(u){return u.id===DB.session})[0]||null}
-function can(mod,act){var u=me();if(!u)return false;if(u.role==="Administrator")return true;var p=u.permissions&&u.permissions[mod];return !!(p&&p[act])}
+function can(mod,act){var u=me();if(!u)return false;if(u.role==="Administrator")return true;if(mod==="reports")return false;var p=u.permissions&&u.permissions[mod];return !!(p&&p[act])}
 function audit(action,module,record,details){var u=me(),now=isoNow();
  DB.audit.unshift({id:uid(),at:nowStr(),time:nowStr(),user:u?u.fullName:"System",action:action,module:module,
   record:record||"",details:details||"",device:(DB.sync&&DB.sync.deviceName)||"",
@@ -975,7 +975,7 @@ function viewOverview(){
   '<div class="chips"><button class="chip" onclick="askInsight(\'mismatch\')">Mismatch check</button><button class="chip" onclick="askInsight(\'low stock\')">Low-stock check</button><button class="chip" onclick="askInsight(\'available\')">Availability check</button><button class="chip" onclick="askInsight(\'warranty\')">Warranty check</button><button class="chip" onclick="askInsight(\'overdue\')">Overdue check</button></div>'+
   '<div class="ask-row"><input id="askBox" placeholder="Ask e.g. how many PCs are available?" onkeydown="if(event.key===\'Enter\')askInsight()"><button class="btn primary" onclick="askInsight()">Analyse</button></div>'+
   '<div class="answer" id="askAnswer"></div></div>'+
- '<div class="card"><h3>Recent activity</h3>'+recent+"</div></div>";
+ (isAdmin()?'<div class="card"><h3>Recent activity</h3>'+recent+"</div>":"")+"</div>";
 }
 /* Smart Insight detail popups (rows only; Ask Smart Insights unchanged) */
 function insightDays(v){if(!v)return null;var d=new Date(String(v).slice(0,10)+"T00:00:00Z"),t=new Date(today()+"T00:00:00Z");
