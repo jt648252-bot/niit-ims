@@ -949,10 +949,10 @@ function viewOverview(){
   ["⏰","#efe7ff",overdueDist().length+" overdue return"+(overdueDist().length===1?"":"s"),"Issued equipment past its return date.","overdue"],
   ["👤","#e5f7ec",pendUsers+" pending account request"+(pendUsers===1?"":"s"),pendUsers?"Tap to review and approve requests.":"No account requests waiting.","pending"]];
  var quick="";
- if(can("assets","create"))quick+='<button class="btn primary" onclick="openAddAsset()">＋ Add asset</button>';
- if(can("stock","create"))quick+='<button class="btn" onclick="go(\'stock\');openRegForm(\'stock\')">⇄ Add stock</button>';
- if(can("distribution","create"))quick+='<button class="btn" onclick="go(\'distribution\');openIssueWizard()">↗ Issue equipment</button>';
- if(can("maintenance","create"))quick+='<button class="btn" onclick="go(\'maintenance\');openRegForm(\'maintenance\')">⚙ Log maintenance</button>';
+ if(can("assets","create"))quick+='<button class="btn primary" onclick="returnTo=\'overview\';openAddAsset()">＋ Add asset</button>';
+ if(can("stock","create"))quick+='<button class="btn" onclick="returnTo=\'overview\';go(\'stock\',false,true);openRegForm(\'stock\')">⇄ Add stock</button>';
+ if(can("distribution","create"))quick+='<button class="btn" onclick="returnTo=\'overview\';go(\'distribution\',false,true);openIssueWizard()">↗ Issue equipment</button>';
+ if(can("maintenance","create"))quick+='<button class="btn" onclick="returnTo=\'overview\';go(\'maintenance\',false,true);openRegForm(\'maintenance\')">⚙ Log maintenance</button>';
  var recent=DB.audit.slice(0,6).map(function(a){return '<div class="act-row"><div><b>'+esc(a.action)+"</b> · "+esc(a.module)+(a.record?" · "+esc(a.record):"")+"<br><small>"+esc(a.user)+"</small></div><small>"+esc(a.at)+"</small></div>"}).join("")
   ||'<p style="color:var(--mut)">No activity yet. Actions you take will appear here.</p>';
  return '<div class="quick">'+quick+'</div>'+
@@ -1296,7 +1296,7 @@ function saveRecord(ev,key,id){ev.preventDefault();var cfg=REG[key],data={};
   audit("Update",MOD_LABEL[cfg.module]||cfg.title,data[cfg.key],"Edited "+cfg.singular.toLowerCase())}
  else{stampNewRecord(data);DB[cfg.coll].push(data);
   audit("Create",MOD_LABEL[cfg.module]||cfg.title,data[cfg.key],"Added "+cfg.singular.toLowerCase())}
- save();closeModal();toast(cfg.singular+" saved");refreshReg(key);return false}
+ save();closeModal();toast(cfg.singular+" saved");if(returnTo==="overview")backToOverview();else refreshReg(key);return false}
 function openDetails(key,id){var cfg=REG[key],r=DB[cfg.coll].filter(function(x){return x.id===id})[0];if(!r)return;
  var title=key==="pcs"||key==="leds"?("Asset details — "+r.regNo):(cfg.singular+" details");
  var items=[];cfg.fields.forEach(function(f,i){if(f.section&&(i===0||cfg.fields[i-1].section!==f.section))items.push([null,f.section]);items.push([f.label,r[f.k]])});
@@ -1650,7 +1650,7 @@ function confirmIssue(){
   if(a&&!a.deleted){a.assignedTo=wiz.issuedTo;a.location=wiz.location;a.deskNo=wiz.deskNo;a.status="Issued";touchRecord(a)}});
  audit("Issue","Distribution",d.pcReg+" + "+d.lcdReg,"Issued to "+d.issuedTo+" ("+d.location+")");
  save();closeModal();toast("Equipment issued to "+d.issuedTo);
- if(screen==="distribution")refreshDist();else go("distribution")}
+ if(returnTo==="overview")backToOverview();else if(screen==="distribution")refreshDist();else go("distribution")}
 /* Return wizard */
 var rwiz=null;
 function openReturnWizard(){rwiz={step:1,selId:"",q:"",returnDate:today(),condition:"",receivedBy:"",remarks:""};renderReturnWizard()}
