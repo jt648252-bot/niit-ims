@@ -663,6 +663,11 @@ function pushUsers_(folder, authUser, incoming, conflicts) {
       note: 'At least one active Administrator must remain — user changes not saved to Drive' });
     return;
   }
+  if (activeAdmins > 1) {
+    conflicts.push({ module: 'users', id: '',
+      note: 'Only one Administrator is allowed for all devices — user changes not saved to Drive' });
+    return;
+  }
   if (changed) {
     writeModule_(folder, 'users', result);
     // Keep the in-memory auth user in step for the response profile.

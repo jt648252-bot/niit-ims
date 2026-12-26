@@ -2154,8 +2154,11 @@ function syncNow(silent){
  var extra=viewer?{}:{modules:syncModulesPayload()};
  if(isAdmin())extra.settings=syncSettingsPayload();
  var req=viewer?syncPost("pull",{}):syncPost("push",extra);
+ var pendBefore={};DB.users.forEach(function(u){if(u&&!u.deleted&&u.status==="Pending")pendBefore[u.id]=1});
  return req.then(function(data){
    mergeModules(data.modules,data.settings);
+   if(isAdmin()){var fresh=DB.users.filter(function(u){return u&&!u.deleted&&u.status==="Pending"&&!pendBefore[u.id]});
+    if(fresh.length)toast("New account request: "+fresh.map(function(u){return u.fullName}).join(", ")+" — open Smart Insights to approve")}
    if(data.conflicts)addConflicts(data.conflicts);
    if(!viewer)pendingUserSecrets={};
    syncBusy=false;finishSyncOk(data.serverTime);
