@@ -767,7 +767,7 @@ function doSignIn(ev){ev.preventDefault();
   return false}
  serverSignIn(email,pass,false);
  return false}
-function serverSignIn(email,pass,background){
+function serverSignIn(email,pass,background,retried){
  var u=L("users").filter(function(x){return x.email.toLowerCase()===email})[0];
  if(!background)authMsg(true,"Signing in…");
  var cachedSalt=(syncCfg().saltCache||{})[email];
@@ -789,7 +789,10 @@ function serverSignIn(email,pass,background){
    if(u)setLocalVerifier(u,pass).then(function(){save()});
    if(!background)authMsg(false,"Your account is pending administrator approval.");return}
   if(data.status==="Active"&&data.user){applyServerLogin(data,pass);return}
-  authMsg(false,"Incorrect email or password.");
+  if(cachedSalt&&!retried){if(syncCfg().saltCache){delete syncCfg().saltCache[email];save()}
+   serverSignIn(email,pass,background,true);return}
+  if(background){toast("Drive not connected — check password/internet, then Sync Now");return}
+  authMsg(false,data.error||"Incorrect email or password.");
  }).catch(function(err){
   var msg=String(err&&err.message||err);
   if(/Unknown action/.test(msg)){
