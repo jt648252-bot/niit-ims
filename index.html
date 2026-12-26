@@ -722,8 +722,11 @@ function doSignIn(ev){ev.preventDefault();
   localSignIn(u,pass).then(function(done){
    if(!done)authMsg(false,"Incorrect email or password. (Offline — approved accounts need internet for first sign-in on this phone.)")});
   return false}
- authMsg(true,"Checking with administrator…");
- apiPost("loginSalt",{email:email}).then(function(saltData){
+ authMsg(true,"Signing in…");
+ var cachedSalt=(syncCfg().saltCache||{})[email];
+ var saltPromise=cachedSalt?Promise.resolve({exists:true,legacy:false,salt:cachedSalt.salt,iter:cachedSalt.iter}):apiPost("loginSalt",{email:email});
+ saltPromise.then(function(saltData){
+  if(saltData.salt){var sc=syncCfg();sc.saltCache=sc.saltCache||{};sc.saltCache[email]={salt:saltData.salt,iter:saltData.iter};save()}
   if(!saltData.exists)throw Object.assign(new Error("Incorrect email or password."),{server:true});
   if(saltData.legacy){
    return newPasswordProof(pass).then(function(np){
@@ -748,7 +751,7 @@ function doSignIn(ev){ev.preventDefault();
    localSignIn(u,pass).then(function(done){
     if(!done)authMsg(false,"Security upgrade pending on the server — sign in on a device that already has your account, or try again after the upgrade.")});
    return}
-  if(err&&err.server){authMsg(false,msg);return}
+  if(err&&err.server){if(cachedSalt&&syncCfg().saltCache){delete syncCfg().saltCache[email];save()}authMsg(false,msg);return}
   localSignIn(u,pass).then(function(done){
    if(!done)authMsg(false,"Could not reach server — check internet and try again. "+msg)});
  });

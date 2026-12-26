@@ -260,11 +260,16 @@ function authenticate_(folder, req) {
       var t = tokens[j];
       if (t && constEq_(t.tokenHash, hash)) {
         if (new Date(t.expiresAt).getTime() <= Date.now()) return null;
-        t.lastUsedAt = new Date().toISOString();
-        u.syncTokens = tokens.filter(function (x) {
+        var live = tokens.filter(function (x) {
           return x && new Date(x.expiresAt).getTime() > Date.now();
         });
-        writeModule_(folder, 'users', users);
+        var stale = !t.lastUsedAt ||
+          Date.now() - new Date(t.lastUsedAt).getTime() > 3600000;
+        if (stale || live.length !== tokens.length) {
+          t.lastUsedAt = new Date().toISOString();
+          u.syncTokens = live;
+          writeModule_(folder, 'users', users);
+        }
         return u;
       }
     }
