@@ -726,11 +726,23 @@ function doSignIn(ev){ev.preventDefault();
  var email=document.getElementById("siEmail").value.trim().toLowerCase(),
      pass=document.getElementById("siPass").value;
  var u=L("users").filter(function(x){return x.email.toLowerCase()===email})[0];
+ if(u&&u.status==="Active"&&u.localPassHash){
+  /* Known ID on this device: enter immediately, verify+sync in background */
+  checkLocalPassword(u,pass).then(function(ok){
+   if(ok){finishSignIn(u);
+    if(navigator.onLine!==false)setTimeout(function(){serverSignIn(email,pass,true)},300);
+   }else if(navigator.onLine===false){authMsg(false,"Incorrect email or password.")}
+   else serverSignIn(email,pass,false)});
+  return false}
  if(navigator.onLine===false){
   localSignIn(u,pass).then(function(done){
    if(!done)authMsg(false,"Incorrect email or password. (Offline — approved accounts need internet for first sign-in on this phone.)")});
   return false}
- authMsg(true,"Signing in…");
+ serverSignIn(email,pass,false);
+ return false}
+function serverSignIn(email,pass,background){
+ var u=L("users").filter(function(x){return x.email.toLowerCase()===email})[0];
+ if(!background)authMsg(true,"Signing in…");
  var cachedSalt=(syncCfg().saltCache||{})[email];
  var saltPromise=cachedSalt?Promise.resolve({exists:true,legacy:false,salt:cachedSalt.salt,iter:cachedSalt.iter}):apiPost("loginSalt",{email:email});
  saltPromise.then(function(saltData){
@@ -748,7 +760,7 @@ function doSignIn(ev){ev.preventDefault();
  }).then(function(data){
   if(data.status==="Pending"){
    if(u)setLocalVerifier(u,pass).then(function(){save()});
-   authMsg(false,"Your account is pending administrator approval.");return}
+   if(!background)authMsg(false,"Your account is pending administrator approval.");return}
   if(data.status==="Active"&&data.user){applyServerLogin(data,pass);return}
   authMsg(false,"Incorrect email or password.");
  }).catch(function(err){
