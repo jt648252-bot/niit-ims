@@ -209,16 +209,16 @@ details.adv .form-grid{margin-top:14px}
 .asset-combo .ac-clear{right:40px;background:transparent;color:var(--mut);font-size:17px}
 .asset-combo .ac-chev{right:6px}
 .asset-combo.open .ac-chev{transform:translateY(-50%) rotate(180deg)}
-.asset-panel{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:40;background:#fff;border:1.5px solid var(--line);border-radius:13px;box-shadow:0 18px 44px rgba(13,38,84,.22);max-height:min(330px,52dvh);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;display:none}
+.asset-panel{position:absolute;left:50%;transform:translateX(-50%);width:min(92vw,440px);top:calc(100% + 6px);z-index:40;background:#fff;border:1.5px solid var(--line);border-radius:13px;box-shadow:0 18px 44px rgba(13,38,84,.22);max-height:min(330px,52dvh);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;display:none}
 .asset-combo.open .asset-panel{display:block}
-.asset-panel-head{position:sticky;top:0;background:#f2f6fc;color:var(--mut);font-size:12px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;padding:9px 12px;border-bottom:1px solid var(--line);z-index:1}
+.asset-panel-head{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:sticky;top:0;background:#f2f6fc;color:var(--mut);font-size:12px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;padding:9px 12px;border-bottom:1px solid var(--line);z-index:1}
 .asset-opt{display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;border:0;border-bottom:1px solid #edf1f8;background:#fff;padding:11px 12px;min-height:56px;font:inherit;color:inherit;cursor:pointer}
 .asset-opt:last-child{border-bottom:0}
 .asset-opt:hover,.asset-opt.active{background:#eef5ff}
 .asset-opt.sel{background:#e5f7ec}
 .asset-opt .ao-main{flex:1;min-width:0}
-.asset-opt .ao-reg{display:block;font-weight:800;font-size:15px;overflow-wrap:anywhere}
-.asset-opt .ao-meta{display:block;color:var(--mut);font-size:12.5px;line-height:1.45;margin-top:2px;overflow-wrap:anywhere}
+.asset-opt .ao-reg{display:block;font-weight:800;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.asset-opt .ao-meta{display:block;color:var(--mut);font-size:12.5px;line-height:1.45;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .asset-opt .pill{flex:none;margin-top:2px}
 .asset-empty{padding:18px 14px;color:var(--mut);text-align:center;line-height:1.55}
 .asset-empty b{color:var(--ink);display:block;margin-bottom:3px}
