@@ -684,6 +684,10 @@ function renderAuth(){
  '<div class="err" id="authErr"></div><div class="ok" id="authOk"></div>'+body+
  '</div></div>';
  checkSetupStatus();loadLoginUsers();
+ if(window.__loginRefresh)clearInterval(window.__loginRefresh);
+ window.__loginRefresh=setInterval(function(){
+  if(document.getElementById("siUserSelect"))loadLoginUsers();
+  else{clearInterval(window.__loginRefresh);window.__loginRefresh=null}},30000);
 }
 function togglePw(id,btn){var i=document.getElementById(id);i.type=i.type==="password"?"text":"password";btn.textContent=i.type==="password"?"Show":"Hide"}
 function authMsg(ok,msg){var e=document.getElementById(ok?"authOk":"authErr");e.textContent=msg;e.style.display="block"}
@@ -751,7 +755,12 @@ function doResetRequest(){
   authMsg(true,"Reset request sent to the Administrator. After approval/reset, sign in with the new password on any device.")
  }).catch(function(err){authMsg(false,"Could not send — check internet and try again. "+String(err&&err.message||err))})}
 function pickLoginUser(sel){if(sel.value){document.getElementById("siEmail").value=sel.value;
- var p=document.getElementById("siPass");if(p)p.focus()}}
+ var p=document.getElementById("siPass");if(p)p.focus();
+ /* Prefetch sign-in data now so Sign in is one fast call */
+ if(navigator.onLine!==false)apiPost("loginSalt",{email:sel.value}).then(function(d){
+  if(d&&d.salt){var sc=syncCfg();sc.saltCache=sc.saltCache||{};
+   sc.saltCache[sel.value]={salt:d.salt,iter:d.iter};save()}
+ }).catch(function(){})}}
 function loadLoginUsers(){
  var sel=document.getElementById("siUserSelect");if(!sel)return;
  var cached=[];try{cached=JSON.parse(localStorage.getItem("niit-login-users")||"[]")}catch(e){}
