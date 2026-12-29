@@ -668,7 +668,8 @@ function renderAuth(){
  }else{
   body='<div class="eyebrow">Secure Access</div><h2>Welcome back</h2><p class="sub">Enter the email address and password registered with this IMS.</p>'+
   (DB.sync&&DB.sync.needsRelogin?'<p class="sub"><b>Security upgraded — sign in again online.</b> Your local data and waiting changes are safe and will sync after sign-in.</p>':"")+
-  '<form onsubmit="return doSignIn(event)"><div class="fld"><label>Work email address *</label><input id="siEmail" type="email" required placeholder="name@example.com" autocomplete="username"></div>'+
+  '<form onsubmit="return doSignIn(event)"><div class="fld"><label>Select your ID (fetched from Administrator)</label><select id="siUserSelect" onchange="pickLoginUser(this)"><option value="">Loading users…</option></select></div>'+
+  '<div class="fld"><label>Work email address *</label><input id="siEmail" type="email" required placeholder="name@example.com" autocomplete="username"></div>'+
   '<div class="fld"><label>Password *</label><div class="pw-wrap"><input id="siPass" type="password" required autocomplete="current-password"><button type="button" onclick="togglePw(\'siPass\',this)">Show</button></div></div>'+
   '<button class="btn primary block" type="submit">Sign in</button></form>'+
   '<button type="button" class="btn ghost block" style="margin-top:8px" onclick="doResetRequest()">Forgot password? Request ID reset from Administrator</button>'+
@@ -682,7 +683,7 @@ function renderAuth(){
  '<div class="auth-right"><div class="auth-card">'+seg+
  '<div class="err" id="authErr"></div><div class="ok" id="authOk"></div>'+body+
  '</div></div>';
- checkSetupStatus();
+ checkSetupStatus();loadLoginUsers();
 }
 function togglePw(id,btn){var i=document.getElementById(id);i.type=i.type==="password"?"text":"password";btn.textContent=i.type==="password"?"Show":"Hide"}
 function authMsg(ok,msg){var e=document.getElementById(ok?"authOk":"authErr");e.textContent=msg;e.style.display="block"}
@@ -749,6 +750,21 @@ function doResetRequest(){
  apiPost("requestPasswordReset",{email:email}).then(function(){
   authMsg(true,"Reset request sent to the Administrator. After approval/reset, sign in with the new password on any device.")
  }).catch(function(err){authMsg(false,"Could not send — check internet and try again. "+String(err&&err.message||err))})}
+function pickLoginUser(sel){if(sel.value){document.getElementById("siEmail").value=sel.value;
+ var p=document.getElementById("siPass");if(p)p.focus()}}
+function loadLoginUsers(){
+ var sel=document.getElementById("siUserSelect");if(!sel)return;
+ var cached=[];try{cached=JSON.parse(localStorage.getItem("niit-login-users")||"[]")}catch(e){}
+ function fill(users){
+  var cur=(document.getElementById("siEmail")||{}).value||"";
+  sel.innerHTML='<option value="">— Select ID or type email below —</option>'+users.map(function(u){
+   return '<option value="'+esc(u.email)+'"'+(u.email===cur?" selected":"")+">"+esc(u.fullName||u.email)+" ("+esc(u.role)+") — "+esc(u.email)+"</option>"}).join("")}
+ if(cached.length)fill(cached);
+ if(navigator.onLine===false){if(!cached.length)sel.innerHTML='<option value="">Offline — type email below</option>';return}
+ apiPost("userDirectory",{}).then(function(data){
+  if(data&&data.users){try{localStorage.setItem("niit-login-users",JSON.stringify(data.users))}catch(e){}
+   fill(data.users)}
+ }).catch(function(){if(!cached.length)sel.innerHTML='<option value="">Could not fetch users — type email below</option>'})}
 function doSignIn(ev){ev.preventDefault();
  var email=document.getElementById("siEmail").value.trim().toLowerCase(),
      pass=document.getElementById("siPass").value;

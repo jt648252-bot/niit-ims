@@ -78,6 +78,7 @@ function doPost(e) {
     var folder = getFolder_();
     switch (req.action) {
       case 'setupStatus': return json_(setupStatus_(folder));
+      case 'userDirectory': return json_(userDirectory_(folder, req));
       case 'setupAdmin': return json_(setupAdmin_(folder, req));
       case 'requestAccount': return json_(requestAccount_(folder, req));
       case 'requestPasswordReset': return json_(requestPasswordReset_(folder, req));
@@ -284,6 +285,16 @@ function setupStatus_(folder) {
     return u && !u.deleted;
   });
   return { ok: true, hasUsers: users.length > 0 };
+}
+function userDirectory_(folder, req) {
+  if (!rateHit_('directory', 'all', 60, 900)) return { ok: false, error: 'Too many requests. Try again later.' };
+  var users = readModule_(folder, 'users').filter(function (u) {
+    return u && !u.deleted && u.status === 'Active';
+  }).map(function (u) {
+    return { fullName: u.fullName || '', email: u.email || '', role: u.role || 'Viewer' };
+  });
+  users.sort(function (a, b) { return String(a.fullName).localeCompare(String(b.fullName)); });
+  return { ok: true, users: users };
 }
 function setupAdmin_(folder, req) {
   var users = readModule_(folder, 'users');
