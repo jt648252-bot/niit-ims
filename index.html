@@ -767,7 +767,7 @@ function loadLoginUsers(){
  function fill(users){
   var cur=(document.getElementById("siEmail")||{}).value||"";
   sel.innerHTML='<option value="">— Select ID or type email below —</option>'+users.map(function(u){
-   return '<option value="'+esc(u.email)+'"'+(u.email===cur?" selected":"")+">"+esc(u.fullName||u.email)+" ("+esc(u.role)+") — "+esc(u.email)+"</option>"}).join("")}
+   return '<option value="'+esc(u.email)+'"'+(u.email===cur?" selected":"")+">"+esc(u.fullName||u.email)+" ("+esc(u.role)+") — "+esc(u.email)+(u.hasPassword===false?" ⚠ password not set":"")+"</option>"}).join("")}
  if(cached.length)fill(cached);
  if(navigator.onLine===false){if(!cached.length)sel.innerHTML='<option value="">Offline — type email below</option>';return}
  apiPost("userDirectory",{}).then(function(data){

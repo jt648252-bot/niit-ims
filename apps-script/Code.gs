@@ -291,7 +291,7 @@ function userDirectory_(folder, req) {
   var users = readModule_(folder, 'users').filter(function (u) {
     return u && !u.deleted && u.status === 'Active';
   }).map(function (u) {
-    return { fullName: u.fullName || '', email: u.email || '', role: u.role || 'Viewer' };
+    return { fullName: u.fullName || '', email: u.email || '', role: u.role || 'Viewer', hasPassword: !!(u.passHash || u.passwordHash) };
   });
   users.sort(function (a, b) { return String(a.fullName).localeCompare(String(b.fullName)); });
   return { ok: true, users: users };
