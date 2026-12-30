@@ -1503,7 +1503,7 @@ function doImport(key,mode,text){maybeSnapshotBefore("import");var cfg=REG[key],
  save();closeModal();toast("Import done: "+added+" added, "+updated+" updated, "+skipped+" skipped");refreshReg(key)}
 
 /* ================= Distribution ================= */
-var RECIP_TYPES=["User","Lab","Classroom","Faculty","Department","Other"];
+var RECIP_TYPES=["User","Lab","Classroom","Faculty","Library"];
 function distFiltered(){var st=rs("distribution"),q=st.q.trim().toLowerCase();
  return L("distribution").filter(function(d){
   if(st.mismatchOnly&&!isMismatch(d))return false;
@@ -1686,7 +1686,7 @@ function openDistEdit(id){var d=DB.distribution.filter(function(x){return x.id==
  '<div class="fld"><label>LCD Reg No</label>'+assetComboHTML("de_lcd","leds",d.lcdReg,"Search and select LCD…")+"</div></div>"+
  '<h4 style="margin:8px 0 12px">Recipient</h4><div class="form-grid">'+
  '<div class="fld"><label>Issued To</label><input id="de_to" value="'+esc(d.issuedTo)+'"></div>'+
- '<div class="fld"><label>Recipient Type</label><select id="de_type">'+RECIP_TYPES.map(function(t){return '<option'+(t===(d.type==="Office"?"Faculty":d.type)?" selected":"")+">"+t+"</option>"}).join("")+"</select></div>"+
+ '<div class="fld"><label>Recipient Type</label><select id="de_type">'+RECIP_TYPES.map(function(t){return '<option'+(t===(d.type==="Office"?"Faculty":d.type==="Department"?"Library":d.type==="Other"?"User":d.type)?" selected":"")+">"+t+"</option>"}).join("")+"</select></div>"+
  '<div class="fld"><label>Location / Room</label><input id="de_loc" value="'+esc(d.location)+'"></div>'+
  '<div class="fld"><label>Desk No</label><input id="de_desk" value="'+esc(d.deskNo)+'"></div></div>'+
  '<h4 style="margin:8px 0 12px">Dates &amp; return</h4><div class="form-grid">'+
@@ -1728,7 +1728,7 @@ function renderIssueWizard(){var body="";
    (L("pcs").length||L("leds").length?"":'<p style="color:var(--mut)">No assets yet — add PCs and LEDs in Assets first, or type registration numbers manually.</p>');
  }else if(wiz.step===2){
   body='<div class="form-grid"><div class="fld"><label>Issued To *</label><input id="wizTo" value="'+esc(wiz.issuedTo)+'"></div>'+
-   '<div class="fld"><label>Recipient Type *</label><select id="wizType">'+RECIP_TYPES.map(function(t){return '<option'+(t===(wiz.type==="Office"?"Faculty":wiz.type)?" selected":"")+">"+t+"</option>"}).join("")+"</select></div>"+
+   '<div class="fld"><label>Recipient Type *</label><select id="wizType">'+RECIP_TYPES.map(function(t){return '<option'+(t===(wiz.type==="Office"?"Faculty":wiz.type==="Department"?"Library":wiz.type==="Other"?"User":wiz.type)?" selected":"")+">"+t+"</option>"}).join("")+"</select></div>"+
    '<div class="fld"><label>Location / Room *</label><input id="wizLoc" list="wizLocs" value="'+esc(wiz.location)+'"><datalist id="wizLocs">'+locNames().map(function(o){return '<option value="'+esc(o)+'">'}).join("")+"</datalist></div>"+
    '<div class="fld"><label>Transfer remarks</label><input id="wizTransfer" value="'+esc(wiz.transferRemarks)+'"></div></div>'+
    '<details class="adv"><summary>More details (optional)</summary><div class="form-grid">'+
