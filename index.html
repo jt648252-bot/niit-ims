@@ -132,7 +132,7 @@ body.collapsed #nav button span,body.collapsed .brand div,body.collapsed .side-u
 .bulk-bar{display:none;align-items:center;gap:12px;background:#fff4e0;border:1px solid #ffd88a;border-radius:12px;padding:10px 15px;margin-bottom:12px;font-weight:700}
 .tbl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:13px}
 table{width:100%;border-collapse:collapse;min-width:680px}
-th.sortable{cursor:pointer;user-select:none}th.sortable:hover{color:var(--blue)}th .sort-ind{font-size:10px;margin-left:4px}
+th{cursor:pointer;user-select:none}th.sortable{cursor:pointer;user-select:none}th.sortable:hover{color:var(--blue)}th .sort-ind{font-size:10px;margin-left:4px}
 th{background:#f2f6fc;text-align:left;font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:var(--mut);padding:12px 13px;white-space:nowrap}
 td{padding:12px 13px;border-top:1px solid var(--line);vertical-align:middle}
 tbody tr{transition:background .15s}tbody tr:hover{background:#f6faff}
@@ -1286,6 +1286,32 @@ function regFiltered(key){var cfg=REG[key],st=rs(key),q=st.q.trim().toLowerCase(
    if(!isNaN(na)&&!isNaN(nb)&&/^[\d.,\s-]+$/.test(va)&&/^[\d.,\s-]+$/.test(vb))return (na-nb)*dir;
    return va.localeCompare(vb,undefined,{numeric:true,sensitivity:"base"})*dir})}
  return rows}
+/* One-click sorting for EVERY table across the app (reports, audit,
+   settings, details) — register tables keep their own sortReg. */
+document.addEventListener("click",function(e){
+ var th=e.target.closest?e.target.closest("th"):null;if(!th)return;
+ if(th.classList.contains("sortable")||th.querySelector("input"))return;
+ var table=th.closest("table");if(!table||!table.tBodies.length)return;
+ var idx=Array.prototype.indexOf.call(th.parentNode.children,th);
+ var dir=th.dataset.sortDir==="1"?-1:1;
+ table.querySelectorAll("th").forEach(function(h){delete h.dataset.sortDir;
+  var ind=h.querySelector(".sort-ind");if(ind)ind.textContent="↕"});
+ th.dataset.sortDir=String(dir);
+ if(!th.querySelector(".sort-ind")){var sp=document.createElement("span");
+  sp.className="sort-ind";th.appendChild(sp)}
+ th.querySelector(".sort-ind").textContent=dir===1?"▲":"▼";
+ var tbody=table.tBodies[0];
+ var rows=Array.prototype.slice.call(tbody.rows).filter(function(r){
+  return !r.querySelector(".empty-cell")});
+ rows.sort(function(a,b){
+  var va=(a.cells[idx]?a.cells[idx].textContent:"").trim();
+  var vb=(b.cells[idx]?b.cells[idx].textContent:"").trim();
+  if(va===""||va==="—")return 1;if(vb===""||vb==="—")return -1;
+  var na=parseFloat(va.replace(/[^0-9.\-]/g,"")),nb=parseFloat(vb.replace(/[^0-9.\-]/g,""));
+  if(!isNaN(na)&&!isNaN(nb)&&/^[\d.,\s-]+$/.test(va)&&/^[\d.,\s-]+$/.test(vb))return (na-nb)*dir;
+  return va.localeCompare(vb,undefined,{numeric:true,sensitivity:"base"})*dir});
+ rows.forEach(function(r){tbody.appendChild(r)});
+});
 function sortReg(key,k){var st=rs(key);
  if(st.sortKey===k)st.sortDir=-st.sortDir;else{st.sortKey=k;st.sortDir=1}
  st.page=1;refreshReg(key)}
