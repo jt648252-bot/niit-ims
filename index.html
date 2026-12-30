@@ -1279,9 +1279,11 @@ function regFiltered(key){var cfg=REG[key],st=rs(key),q=st.q.trim().toLowerCase(
  var rows=(DB[cfg.coll]||[]).filter(function(r){if(r.deleted)return false;if(!q)return true;
   if((key==="pcs"||key==="leds")&&availability(r).toLowerCase().indexOf(q)>=0)return true;
   return cfg.fields.some(function(f){return String(r[f.k]||"").toLowerCase().indexOf(q)>=0})});
- if((key==="pcs"||key==="leds")&&st.sortKey){var sk=st.sortKey,dir=st.sortDir;
+ if(st.sortKey){var sk=st.sortKey,dir=st.sortDir;
   rows=rows.slice().sort(function(a,b){var va=sortVal(key,a,sk),vb=sortVal(key,b,sk);
    if(va===""&&vb==="")return 0;if(va==="")return 1;if(vb==="")return -1;
+   var na=parseFloat(String(va).replace(/[^0-9.\-]/g,"")),nb=parseFloat(String(vb).replace(/[^0-9.\-]/g,""));
+   if(!isNaN(na)&&!isNaN(nb)&&/^[\d.,\s-]+$/.test(va)&&/^[\d.,\s-]+$/.test(vb))return (na-nb)*dir;
    return va.localeCompare(vb,undefined,{numeric:true,sensitivity:"base"})*dir})}
  return rows}
 function sortReg(key,k){var st=rs(key);
@@ -1311,7 +1313,6 @@ function registerCard(key){var cfg=REG[key],st=rs(key),all=L(cfg.coll),rows=regF
  cfg.cols.map(function(c,ci){
   var cls=(key==="pcs"||key==="leds")?(ci===0?"col-avail sticky-l2":ci===1?"col-reg sticky-l3":""):(ci===0?"col-first sticky-l2":"");
   if(c[0]==="remarks")cls+=(cls?" ":"")+"col-remarks";
-  if(key!=="pcs"&&key!=="leds")return '<th class="'+cls+'">'+c[1]+"</th>";
   var ind=st.sortKey===c[0]?(st.sortDir===1?"▲":"▼"):"↕";
   return '<th class="sortable '+cls+'" title="Sort by '+c[1]+'" onclick="sortReg(\''+key+"','"+c[0]+'\')">'+c[1]+'<span class="sort-ind">'+ind+"</span></th>"}).join("")+'<th class="col-actions sticky-r">Actions</th></tr></thead><tbody>';
  if(!pageRows.length)h+='<tr><td class="empty-cell" colspan="'+(cfg.cols.length+2)+'"><div class="empty"><div class="big">🔍</div><b>No records found</b>Try another search, or use Manual Entry / Import to add data.</div></td></tr>';
